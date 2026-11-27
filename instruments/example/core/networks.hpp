@@ -1,5 +1,3 @@
-// SPDX - License - Identifier : AGPL - 3.0 - or -later
-// Copyright(C) 2026 Anthony Charretier
 #pragma once
 #include <cmath>
 #include "grm.hpp"
@@ -20,6 +18,8 @@ namespace poc
         outModel.exciter.pluck_f = s["exc_pluck_f"];
         outModel.exciter.bow_f = s["exc_bow_f"];
 
+        grm::Network globalNet;
+
         for (int i = 0; i < NUM_MODULES; ++i)
         {
             std::string p = "m" + std::to_string(i + 1) + "_";
@@ -36,27 +36,55 @@ namespace poc
             m.pickup = s[p + "pickup"];
             m.outMix = s[p + "out_mix"];
 
-            if (m.geom == GEOM_STRING && m.thickness > 0.0 && m.density > 0.0)
+            double rawUserParam = s[p + "tension"];
+
+            if (m.geom != GEOM_OFF && m.thickness > 0.0 && m.density > 0.0)
             {
-                grm::Network net;
-                net.add_node("L", 0.65);
-                net.add_node("mu", m.density * (PI * m.thickness * m.thickness));
-                net.add_node("c", 200.0);
-                net.add_node("T", 70.0);
-                net.add_node("f1", 110.0);
+                std::string id = std::to_string(i);
 
-                net.add_log("wave_speed", {{"c", 2}, {"mu", 1}, {"T", -1}}, 0.0, 1e-9);
-                net.add_log("fundamental", {{"f1", 1}, {"L", 1}, {"c", -1}}, -std::log10(2.0), 1e-9);
+                globalNet.add_node("thick_" + id, m.thickness);
+                globalNet.add_node("dens_" + id, m.density);
+                globalNet.add_node("young_" + id, m.young);
+                globalNet.add_node("force_param_" + id, rawUserParam);
 
-                const double one_percent = 0.01 / grm::LN10;
-                auto result = net.solve({{"mu", {m.density * (PI * m.thickness * m.thickness), one_percent}},
-                                         {"f1", {110.0, 1e-9}}});
+                if (m.geom == GEOM_STRING || m.geom == GEOM_MEMBRANE)
+                {
+                    globalNet.add_log("tension_law_" + id, {{"young_" + id, 0}, {"dens_" + id, 1}, {"thick_" + id, 1}, {"force_param_" + id, -1}}, 0.0, 1e-9);
+                }
+                else
+                {
+                    globalNet.add_log("flexion_law_" + id, {{"young_" + id, 1}, {"thick_" + id, 3}, {"force_param_" + id, -1}}, 0.0, 1e-9);
+                }
+            }
+        }
 
-                m.tension = result["T"];
+        const double one_percent = 0.01 / grm::LN10;
+
+        std::map<std::string, grm::Measurement> measurements;
+
+        for (int i = 0; i < NUM_MODULES; ++i)
+        {
+            if (outModel.modules[i].geom != GEOM_OFF)
+            {
+                std::string id = std::to_string(i);
+                measurements["dens_" + id] = {outModel.modules[i].density, one_percent};
+                measurements["thick_" + id] = {outModel.modules[i].thickness, one_percent};
+                measurements["young_" + id] = {outModel.modules[i].young, one_percent};
+            }
+        }
+
+        auto solvedResult = globalNet.solve(measurements);
+
+        for (int i = 0; i < NUM_MODULES; ++i)
+        {
+            if (outModel.modules[i].geom != GEOM_OFF)
+            {
+                std::string id = std::to_string(i);
+                outModel.modules[i].tension = solvedResult["force_param_" + id];
             }
             else
             {
-                m.tension = s[p + "tension"];
+                outModel.modules[i].tension = s["m" + std::to_string(i + 1) + "_tension"];
             }
         }
 
