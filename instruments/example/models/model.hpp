@@ -2,61 +2,57 @@
 // Copyright(C) 2026 Anthony Charretier
 #pragma once
 #include "InstrumentContract.hpp"
-#include <string>
 
 namespace poc
 {
 
-    enum Geometry
-    {
-        G_STRING,
-        G_BAR,
-        G_MEMBRANE,
-        G_PLATE,
-        G_TUBE_OPEN,
-        G_TUBE_CLOSED,
-        G_COUNT
-    };
-    enum Exciter
-    {
-        E_STRIKE,
-        E_PLUCK,
-        E_BOW,
-        E_COUNT
-    };
-
-    constexpr int MAX_MODES = 64;
+    constexpr int NUM_MODULES = 4;
+    constexpr int MODES_PER_MODULE = 24;
     constexpr int MAX_VOICES = 8;
 
-    struct ParamsData
+    enum ModuleGeom
     {
-        int geometry = G_STRING;
-        int exciter = E_PLUCK;
+        GEOM_OFF = 0,
+        GEOM_STRING,
+        GEOM_BAR,
+        GEOM_MEMBRANE,
+        GEOM_DISC,
+        GEOM_PLATE,
+        GEOM_TUBE
+    };
 
-        double density;
-        double young;
-        double poisson;
-        double loss;
-        double thickness;
-        double tension;
-        double aspect;
-        double modes;
-        double position;
-        double pickup;
-        double hammer_mass;
-        double hammer_k;
-        double hertz_p;
-        double strike_v;
-        double pluck_f;
-        double bow_f;
-        double bow_v;
-        double damper;
-        double air_damp;
-        double temperature;
-        double distance;
-        double room;
-        double absorption;
-        double level;
+    struct BodyModuleParams
+    {
+        int geom = GEOM_OFF;
+        double pitchOffset = 0.0;
+        double shape_z = 0.0;
+        double thickness = 0.001;
+        double density = 7850.0;
+        double young = 2e11;
+        double loss = 1e-4;
+        double tension = 80.0;
+        double pos = 0.15;
+        double pickup = 0.8;
+        double outMix = 0.0;
+    };
+
+    struct ExciterParams
+    {
+        int type = 0;
+        int target = 0;
+        double speed = 3.0;
+        double stiffness = 5e9;
+        double mass = 0.01;
+        double pluck_f = 5.0;
+        double bow_f = 0.5;
+    };
+
+    struct CouplingMatrix
+    {
+        double c12 = 0.0;
+        double c23 = 0.0;
+        double c34 = 0.0;
+        double c13 = 0.0;
     };
 
     struct RoomConfig
@@ -73,8 +69,11 @@ namespace poc
 
     struct Model
     {
-        ParamsData params;
+        ExciterParams exciter;
+        BodyModuleParams modules[NUM_MODULES];
+        CouplingMatrix coupling;
         RoomConfig room;
+        double masterLevel = 0.0;
     };
 
 } // namespace poc

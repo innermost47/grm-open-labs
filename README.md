@@ -1,8 +1,8 @@
 # GRM Open Labs
 
-A plug-and-play VST3 and Standalone rapid-prototyping testbench for physical modeling synthesizers built on [cppgrm](https://github.com/innermost47/cppgrm) and [JUCE](https://juce.com).
+A plug-and-play VST3 and Standalone modular physical modeling testbench built on [cppgrm](https://github.com/innermost47/cppgrm) and [JUCE](https://juce.com).
 
-Focus purely on the physics and DSP. Write plain C++17 in `models/` and `core/`, point CMake to your instrument folder, and build: **GRM Open Labs automatically generates all audio parameters, renders the UI controls (sliders, dropdowns, checkboxes), manages MIDI input, embeds an interactive virtual piano keyboard, and runs the real-time audio engine safely.**
+Focus purely on the physics and DSP. Write plain C++17 in `models/` and `core/`, point CMake to your instrument folder, and build: **GRM Open Labs automatically generates all audio parameters, arranges controls into a wide multi-column modular rack, embeds an interactive full-width 88-key piano keyboard, supports custom color theming, and runs the real-time audio engine safely without locks or allocations.**
 
 Free software under the AGPL-3.0.
 
@@ -12,23 +12,62 @@ Free software under the AGPL-3.0.
 
 - **[grm-core](https://github.com/innermost47/grm-core)**: the Global Relational Model and the research behind it.
 - **[cppgrm](https://github.com/innermost47/cppgrm)**: the relational solver engine, one single C++17 header with no dependencies.
-- **[pygrm](https://pypi.org/project/pygrm/)**: the same engine as a Python package, handy for prototyping networks before writing C++.
-- **[GRM Guitar](https://github.com/innermost47/grm-guitar-vst)**: a guitar built with GRM networks, whose split-thread architecture and developer documentation this testbench follows.
+- **[pygrm](https://pypi.org/project/pygrm/)**: the same engine as a Python package, ideal for prototyping physical networks before writing C++.
+- **[GRM Guitar](https://github.com/innermost47/grm-guitar-vst)**: a physically modeled guitar whose split-thread architecture and developer documentation this testbench follows.
 - **[GRM Hand Pan](https://github.com/innermost47/grm-hand-pan)**: a physically solved handpan (D Kurd) with its own touch sequencer.
 
 ---
 
-## Why GRM Open Labs?
+## Features
 
-Building a physical modeling synthesizer plugin usually requires writing hundreds of lines of framework boilerplate: registering AudioProcessor parameters, creating UI sliders, wiring thread-safe FIFOs, and handling MIDI note queues.
+- **4-Module Acoustic Assembly**: Connect up to four independent physical vibrating bodies (*Strings, Bars, Membranes, Thin Discs, Plates, Acoustic Tubes*) via an impedance transfer matrix.
+- **3D Shape Profiling (`shape_z`)**: Continuous morphological transformation—turn a flat plate into a dome/bowl/bell (shallow spherical shell theory), flare a cylindrical tube into a cone/horn, or carve an arch into a bar.
+- **Multi-Column Modular Rack UI**: Automatically arranges parameters into 6 dedicated visual columns (`EXCITER`, `MODULE 1` to `MODULE 4`, and `COUPLING & ROOM`) inside a clean 1380×780 window.
+- **Full-Width 88-Key Piano**: Built-in responsive MIDI keyboard spanning the entire width (A0 to C8), playable with mouse drag or external MIDI hardware.
+- **Customizable Theming System**: Drop an optional `custom_theme.hpp` into any instrument folder to instantly reskin the plugin with your own color palette and sleek minimalist vector rotary knobs.
+- **Crack-Free & Audio-Safe Acoustics**: Stabilized Sabine 4-line Feedback Delay Network (FDN) room reverberation with sub-bass DC blocking, orthogonal injection, and a smooth envelope-follower AGC limiter.
+- **100% Framework Agnosticism**: The JUCE layer (`harness/`) remains completely generic. Instruments are swapped via a single CMake argument (`-DINSTRUMENT_DIR=...`).
 
-**GRM Open Labs** removes that friction:
+---
 
-1. **Pure Physics**: Everything inside an instrument (`models/`, `core/`) is standard C++17 with zero host or JUCE dependencies.
-2. **Automatic UI & Parameters**: Declare your physical parameters as a list of definitions; the harness dynamically generates the JUCE `AudioProcessorValueTreeState` (APVTS) and renders native sliders, dropdown lists (ComboBoxes), and toggle checkboxes automatically.
-3. **Integrated Playable Piano**: An interactive, clickable MIDI keyboard is built into the bottom of the plugin window, allowing instant testing and preset tweaking with mouse or external MIDI.
-4. **Thread-Safe by Design**: Relational network solving runs on a background worker thread (`SolverThread`). Solved data is transferred to the audio callback through a lock-free pointer mailbox (`Mailbox`). The audio thread never allocates, never locks, and never solves networks.
-5. **Agnostic & Swappable**: Switch between instruments in CMake with a single argument (`-DINSTRUMENT_DIR=...`). Work on private or proprietary physical models in a git-ignored directory without modifying the harness.
+## The Included Example: 4-Body Modular Physical Synthesizer
+
+The default instrument included in `instruments/example/` is a modular acoustic laboratory capable of producing realistic guitars, percussion, cymbals, bells, and chimera instruments through physical coupling alone:
+
+```text
+       EXCITER (Strike / Pluck / Bow)
+                      │
+                      ▼
+               ┌──────────────┐
+               │   MODULE 1   │ (e.g. 1D String, 2D Skin, etc.)
+               └──────┬───────┘
+                      │
+                      ▼  ◄── Coupling 1->2 (Bridge / Contact transfer)
+               ┌──────────────┐
+               │   MODULE 2   │ (e.g. 2D Soundboard, Drum Shell...)
+               └──────┬───────┘
+                      │
+                      ▼  ◄── Coupling 2->3 & Direct 1->3
+               ┌──────────────┐
+               │   MODULE 3   │ (e.g. Acoustic Tube / Cavity)
+               └──────┬───────┘
+                      │
+                      ▼  ◄── Coupling 3->4
+               ┌──────────────┐
+               │   MODULE 4   │ (e.g. Resonating Cymbal / Bell)
+               └──────┬───────┘
+                      │
+                      ▼
+            SABINE ROOM & MASTER
+```
+
+### Supported Topologies per Module
+1. **1D String**: Clamped inharmonic string with stiffness.
+2. **1D Bar**: Free-free Euler-Bernoulli beam (marimba, xylophone, chime).
+3. **2D Membrane**: Circular tensioned membrane (drum skins, toms, kicks).
+4. **2D Disc**: Free-edge circular plate with Chladni modes (cymbals, gongs, handpans, bells).
+5. **2D Plate**: Rectangular Kirchhoff plate (metal plates, soundboards).
+6. **Acoustic Tube**: Longitudinal fluid column with viscothermal and radiation losses.
 
 ---
 
@@ -37,24 +76,24 @@ Building a physical modeling synthesizer plugin usually requires writing hundred
 The harness adheres strictly to the split-thread paradigm of [GRM Guitar](https://github.com/innermost47/grm-guitar-vst):
 
 ```text
-  User Edits Sliders / Dropdowns
+  User Adjusts Sliders / Dropdowns
                 │
                 ▼
-   ┌─── Message Thread ───────────────────────────────────────────────────┐
-   │  APVTS / GenericAudioProcessorEditor + MidiKeyboardComponent        │
+   ┌─── Message Thread (JUCE UI) ────────────────────────────────────────┐
+   │  APVTS / Multi-Column Rack Editor + Full-Width 88-Key Piano         │
    └──────────────────────────────────┬───────────────────────────────────┘
                                       │ atomics / dirty flag
                                       ▼
    ┌─── Background Worker Thread (SolverThread) ──────────────────────────┐
    │  Calls solve_network(Settings, sampleRate, Model)                     │
-   │  Solves cppgrm relational physics or precalculates modal parameters  │
+   │  Solves cppgrm relational physics and computes modal matrices        │
    └──────────────────────────────────┬───────────────────────────────────┘
                                       │ Mailbox::post (lock-free)
                                       ▼
    ┌─── Real-Time Audio Thread (processBlock) ────────────────────────────┐
-   │  Mailbox::take (lock-free pointer exchange)                          │
+   │  Mailbox::take (lock-free pointer swap, zero allocation)            │
    │  Engine::updateModel(Model)                                          │
-   │  Engine::noteOn / noteOff / render (modal oscillators, contact DSP)  │
+   │  Engine::noteOn / noteOff / render (4 coupled modal resonator banks) │
    └──────────────────────────────────────────────────────────────────────┘
 ```
 
@@ -65,20 +104,22 @@ The harness adheres strictly to the split-thread paradigm of [GRM Guitar](https:
 ```text
 grm-open-labs/
 ├── CMakeLists.txt                # Builds JUCE & cppgrm, checks instrument contract
-├── harness/                      # The fixed generic plugin engine (never changes)
-│   ├── InstrumentContract.hpp    # Mutualized types: ParamDef, Settings, Mode
+├── harness/                      # The fixed generic plugin engine (never touched)
+│   ├── InstrumentContract.hpp    # Universal types: ParamDef, Settings, Mode
+│   ├── Theme.hpp                 # Sleek vector LookAndFeel + theme loader
 │   ├── Mailbox.hpp               # Lock-free SPSC pointer swap
 │   ├── SolverThread.hpp          # Background parameter watcher & solver thread
-│   ├── PluginProcessor.h/cpp     # APVTS generation, MIDI dispatch, audio block
-│   └── PluginEditor.h            # Auto UI (sliders/combos) + on-screen piano
+│   ├── PluginProcessor.h/cpp     # APVTS, MIDI dispatch, audio block
+│   └── PluginEditor.h            # 6-column rack layout + 88-key piano
 └── instruments/
-    ├── example/           # Public reference instrument (modal physical synth)
+    ├── example/                  # 4-Module coupled physical synthesizer
     │   ├── models/
     │   │   ├── parameters.hpp    # Parameter definitions (ParamDef list)
-    │   │   └── model.hpp         # Model struct computed by the solver
-    │   └── core/
-    │       ├── networks.hpp      # Physical equations / cppgrm solve_network
-    │       └── engine.hpp        # Polyphonic DSP engine (Voice, Resonators)
+    │   │   └── model.hpp         # Model struct (4 module params, coupling, room)
+    │   ├── core/
+    │   │   ├── networks.hpp      # Parameter resolution & room configuration
+    │   │   └── engine.hpp        # 4 coupled modal resonator banks + FDN room
+    │   └── custom_theme.hpp      # (Optional) Instrument color skin
     └── custom/                   # Git-ignored directory for your private WIP models
 ```
 
@@ -86,72 +127,44 @@ grm-open-labs/
 
 ## The Instrument Contract
 
-To plug any physical model into GRM Open Labs, provide an instrument directory containing **4 headers** under `models/` and `core/`:
+To plug any physical model into GRM Open Labs, provide an instrument directory containing **4 mandatory headers**:
 
-### 1. `models/parameters.hpp`
-Declares the parameters exposed to the DAW and interface using `grm::ParamDef`:
-
-```cpp
-#pragma once
-#include "InstrumentContract.hpp"
-#include <vector>
-
-namespace poc {
-
-inline const std::vector<grm::ParamDef>& get_model_parameters() {
-    static const std::vector<grm::ParamDef> defs = {
-        // Dropdown menu (juce::AudioParameterChoice)
-        grm::ParamDef::Choice("geometry", "Geometry", { "String", "Bar", "Plate" }, 0),
-
-        // Continuous slider (juce::AudioParameterFloat)
-        grm::ParamDef::Float("tension", "Tension", 10.0f, 300.0f, 80.0f, "N"),
-
-        // Toggle checkbox (juce::AudioParameterBool)
-        grm::ParamDef::Bool("mute_room", "Mute Room", false)
-    };
-    return defs;
-}
-
-} // namespace poc
-```
-
-### 2. `models/model.hpp`
-Defines the `Model` struct holding precomputed physical parameters (frequencies, decay rates, room coefficients).
-
-### 3. `core/networks.hpp`
-Implements the solve function executed by `SolverThread` whenever parameters change:
-
-```cpp
-#pragma once
-#include "models/model.hpp"
-
-namespace poc {
-
-inline void solve_network(const grm::Settings& s, double sampleRate, Model& outModel) {
-    float tension = s["tension"];
-    // Solve relational networks or analytical physics...
-}
-
-} // namespace poc
-```
-
-### 4. `core/engine.hpp`
-The real-time DSP engine implementing:
-- `void prepare(double sampleRate, int samplesPerBlock)`
-- `void updateModel(const Model& model)`
-- `void noteOn(int midiNote, float velocity)`
-- `void noteOff(int midiNote)`
-- `void render(juce::AudioBuffer<float>& buffer)`
+1. **`models/parameters.hpp`**: Returns `const std::vector<grm::ParamDef>& get_model_parameters()`. Declares continuous sliders (`Float`), dropdown menus (`Choice`), and toggle buttons (`Bool`).
+2. **`models/model.hpp`**: Defines the `struct Model` holding precalculated physical data (frequencies, damping, coupling coefficients).
+3. **`core/networks.hpp`**: Implements `void solve_network(const grm::Settings& s, double sampleRate, Model& outModel)`.
+4. **`core/engine.hpp`**: Real-time DSP engine implementing:
+   - `void prepare(double sampleRate, int samplesPerBlock)`
+   - `void updateModel(const Model& model)`
+   - `void noteOn(int midiNote, float velocity)`
+   - `void noteOff(int midiNote)`
+   - `void render(juce::AudioBuffer<float>& buffer)`
 
 ---
 
-## Included Instrument Demo
+## Easy Custom Theming (`custom_theme.hpp`)
 
-The repository includes a complete physical modeling reference instrument (`instruments/example_string/`):
-- **6 Geometries**: Stiff string, free-free bar, circular membrane (solved with analytical Bessel zeros), rectangular 2D plate, open air column, and closed air column (with viscothermal and radiation losses).
-- **3 Exciters**: Hertzian nonlinear contact (implicit bisection solver), Bilbao bow friction model (implicit Newton-Raphson solver), and pluck release.
-- **Sabine FDN Room**: 4-delay line Feedback Delay Network with air absorption filter and stabilized peak tracking.
-- **8-Voice Polyphony** with voice stealing.
+Users can reskin their instrument by creating a single optional `custom_theme.hpp` inside their instrument folder:
+
+```cpp
+#pragma once
+#include "Theme.hpp"
+
+namespace poc {
+
+inline grm::Theme get_instrument_theme() {
+    grm::Theme t;
+    t.windowBg       = juce::Colour(20, 16, 24);    // Deep violet background
+    t.headerBg       = juce::Colour(34, 26, 42);    // Dark plum column headers
+    t.accent         = juce::Colour(255, 0, 128);   // Neon pink rotary track
+    t.headerText     = juce::Colour(0, 255, 230);   // Neon cyan labels
+    t.pianoKeyDown   = juce::Colour(255, 0, 128);   // Keys light up in neon pink
+    return t;
+}
+
+} // namespace poc
+```
+
+If `custom_theme.hpp` is absent, the harness cleanly defaults to its built-in dark cyan theme.
 
 ---
 
@@ -163,9 +176,9 @@ The repository includes a complete physical modeling reference instrument (`inst
 - A **C++17** compatible compiler:
   - Windows: **Visual Studio 2022** (Desktop development with C++)
   - macOS: **Xcode 13+** / Clang
-  - Linux: **GCC 9+** or **Clang 10+** (with ALSA, X11, and FreeType development packages installed)
+  - Linux: **GCC 9+** or **Clang 10+** (with ALSA, X11, and FreeType packages)
 
-CMake automatically fetches [cppgrm](https://github.com/innermost47/cppgrm) and [JUCE](https://juce.com).
+CMake automatically downloads [cppgrm](https://github.com/innermost47/cppgrm) and [JUCE](https://juce.com).
 
 ### Windows (Visual Studio 2022)
 
@@ -185,21 +198,21 @@ cmake -B build -DCMAKE_BUILD_TYPE=Release
 cmake --build build -j
 ```
 
-### Artifacts
-
+### Build Artifacts
 - **VST3**: `build/GrmOpenLabs_artefacts/Release/VST3/GRM POC Harness.vst3`  
-  (Copy to your system VST3 directory and rescan in your DAW).
-- **Standalone**: `build/GrmOpenLabs_artefacts/Release/Standalone/GRM POC Harness.exe` (or executable on Linux/macOS).
+  (Copy to your DAW VST3 folder).
+- **Standalone**: `build/GrmOpenLabs_artefacts/Release/Standalone/GRM POC Harness.exe`  
+  (Run directly for zero-DAW testing).
 
 ---
 
 ## Compiling Your Own Instrument
 
-To build a custom instrument without altering the template repository:
+To build a private or custom instrument:
 
-1. Create your instrument directory inside `instruments/custom/` (e.g. `instruments/custom/my_flute/`), or anywhere on your filesystem.
-2. Ensure it contains `models/parameters.hpp`, `models/model.hpp`, `core/networks.hpp`, and `core/engine.hpp`.
-3. Pass the path to CMake via `-DINSTRUMENT_DIR`:
+1. Create a directory inside `instruments/custom/` (e.g. `instruments/custom/my_flute/`).
+2. Add `models/parameters.hpp`, `models/model.hpp`, `core/networks.hpp`, and `core/engine.hpp`.
+3. Pass the folder path to CMake via `-DINSTRUMENT_DIR`:
 
 ```bash
 cmake -B build -DINSTRUMENT_DIR="instruments/custom/my_flute"

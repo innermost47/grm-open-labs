@@ -8,11 +8,11 @@
 #include "models/model.hpp"
 #include "core/engine.hpp"
 
-class GrmOpenLabsPluginAudioProcessor : public juce::AudioProcessor
+class GrmOpenLabsAudioProcessor : public juce::AudioProcessor
 {
 public:
-    GrmOpenLabsPluginAudioProcessor();
-    ~GrmOpenLabsPluginAudioProcessor() override;
+    GrmOpenLabsAudioProcessor();
+    ~GrmOpenLabsAudioProcessor() override;
 
     void prepareToPlay(double sampleRate, int samplesPerBlock) override;
     void releaseResources() override;
@@ -21,7 +21,7 @@ public:
     juce::AudioProcessorEditor *createEditor() override;
     bool hasEditor() const override { return true; }
 
-    const juce::String getName() const override { return "GRM POC Harness"; }
+    const juce::String getName() const override { return "GRM Open Labs"; }
     bool acceptsMidi() const override { return true; }
     bool producesMidi() const override { return false; }
     double getTailLengthSeconds() const override { return 0.0; }
@@ -35,6 +35,7 @@ public:
     void getStateInformation(juce::MemoryBlock &destData) override;
     void setStateInformation(const void *data, int sizeInBytes) override;
 
+    juce::AudioProcessorValueTreeState &getAPVTS() { return apvts; }
     juce::MidiKeyboardState &getKeyboardState() { return keyboardState; }
 
 private:
@@ -45,5 +46,5 @@ private:
     juce::MidiKeyboardState keyboardState;
 
     static juce::AudioProcessorValueTreeState::ParameterLayout createLayout();
-    JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(GrmOpenLabsPluginAudioProcessor)
+    JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(GrmOpenLabsAudioProcessor)
 };

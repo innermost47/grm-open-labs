@@ -17,42 +17,45 @@ namespace poc
 
     inline void solve_network(const grm::Settings &s, double sampleRate, Model &outModel)
     {
-        auto &p = outModel.params;
+        outModel.exciter.type = (int)std::lround(s["exc_type"]);
+        outModel.exciter.target = (int)std::lround(s["exc_target"]);
+        outModel.exciter.speed = s["exc_speed"];
+        outModel.exciter.stiffness = s["exc_stiff"];
+        outModel.exciter.mass = s["exc_mass"];
+        outModel.exciter.pluck_f = s["exc_pluck_f"];
+        outModel.exciter.bow_f = s["exc_bow_f"];
 
-        p.geometry = std::clamp((int)std::lround(s["geometry"]), 0, (int)G_COUNT - 1);
-        p.exciter = std::clamp((int)std::lround(s["exciter"]), 0, (int)E_COUNT - 1);
-        p.density = s["density"];
-        p.young = s["young"];
-        p.poisson = s["poisson"];
-        p.loss = s["loss"];
-        p.thickness = s["thickness"];
-        p.tension = s["tension"];
-        p.aspect = s["aspect"];
-        p.modes = s["modes"];
-        p.position = s["position"];
-        p.pickup = s["pickup"];
-        p.hammer_mass = s["hammer_mass"];
-        p.hammer_k = s["hammer_k"];
-        p.hertz_p = s["hertz_p"];
-        p.strike_v = s["strike_v"];
-        p.pluck_f = s["pluck_f"];
-        p.bow_f = s["bow_f"];
-        p.bow_v = s["bow_v"];
-        p.damper = s["damper"];
-        p.air_damp = s["air_damp"];
-        p.temperature = s["temperature"];
-        p.distance = s["distance"];
-        p.room = s["room"];
-        p.absorption = s["absorption"];
-        p.level = s["level"];
+        for (int i = 0; i < NUM_MODULES; ++i)
+        {
+            std::string p = "m" + std::to_string(i + 1) + "_";
+            auto &m = outModel.modules[i];
 
-        double k = p.room * 1e6 + p.absorption * 1e3 + p.distance + p.temperature * 1e-3 + sampleRate;
-        outModel.room.key = k;
+            m.geom = (int)std::lround(s[p + "geom"]);
+            m.pitchOffset = s[p + "pitch"];
+            m.shape_z = s[p + "shape_z"];
+            m.thickness = s[p + "thickness"];
+            m.density = s[p + "density"];
+            m.young = s[p + "young"];
+            m.loss = s[p + "loss"];
+            m.tension = s[p + "tension"];
+            m.pos = s[p + "pos"];
+            m.pickup = s[p + "pickup"];
+            m.outMix = s[p + "out_mix"];
+        }
 
-        double c = sound_speed(p.temperature);
-        double W = p.room, D = 0.75 * W, H = std::max(2.4, 0.35 * W);
+        outModel.coupling.c12 = s["coup_1_2"];
+        outModel.coupling.c23 = s["coup_2_3"];
+        outModel.coupling.c34 = s["coup_3_4"];
+        outModel.coupling.c13 = s["coup_1_3"];
+
+        double rSize = s["coup_room"];
+        double rAbs = s["coup_absorp"];
+        outModel.masterLevel = s["coup_level"];
+
+        double c = 343.0;
+        double W = rSize, D = 0.75 * W, H = std::max(2.4, 0.35 * W);
         double V = W * D * H, S = 2.0 * (W * D + W * H + D * H);
-        double rt60 = 0.161 * V / (S * p.absorption);
+        double rt60 = 0.161 * V / (S * rAbs);
         double mean_free_path = 4.0 * V / S;
         static const double SPREAD[RoomConfig::LINES] = {1.0, 1.31, 1.71, 2.13};
 
@@ -63,14 +66,13 @@ namespace poc
             outModel.room.g[i] = std::pow(10.0, -3.0 * len / (rt60 * sampleRate));
         }
 
-        double dist = p.distance;
+        double dist = 2.0;
         outModel.room.ddelay = std::max(1, (int)(dist / c * sampleRate));
         outModel.room.direct_gain = 1.0 / dist;
         double critical = 0.057 * std::sqrt(V / rt60);
         double g_mean = 0.25 * (outModel.room.g[0] + outModel.room.g[1] + outModel.room.g[2] + outModel.room.g[3]);
         outModel.room.wet = std::sqrt(std::max(1.0 - g_mean * g_mean, 1e-6)) / critical;
-        double cutoff = std::min(0.45 * sampleRate, 1e5 / dist);
-        outModel.room.air_a = std::exp(-2.0 * PI * cutoff / sampleRate);
+        outModel.room.air_a = std::exp(-2.0 * PI * 10000.0 / sampleRate);
     }
 
 } // namespace poc
