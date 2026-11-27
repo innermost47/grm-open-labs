@@ -2,18 +2,13 @@
 // Copyright(C) 2026 Anthony Charretier
 #pragma once
 #include <cmath>
-#include <algorithm>
+#include "grm.hpp"
 #include "models/model.hpp"
 
 namespace poc
 {
 
     static constexpr double PI = 3.14159265358979323846;
-
-    inline double sound_speed(double celsius)
-    {
-        return 331.3 * std::sqrt(1.0 + celsius / 273.15);
-    }
 
     inline void solve_network(const grm::Settings &s, double sampleRate, Model &outModel)
     {
@@ -37,10 +32,32 @@ namespace poc
             m.density = s[p + "density"];
             m.young = s[p + "young"];
             m.loss = s[p + "loss"];
-            m.tension = s[p + "tension"];
             m.pos = s[p + "pos"];
             m.pickup = s[p + "pickup"];
             m.outMix = s[p + "out_mix"];
+
+            if (m.geom == GEOM_STRING && m.thickness > 0.0 && m.density > 0.0)
+            {
+                grm::Network net;
+                net.add_node("L", 0.65);
+                net.add_node("mu", m.density * (PI * m.thickness * m.thickness));
+                net.add_node("c", 200.0);
+                net.add_node("T", 70.0);
+                net.add_node("f1", 110.0);
+
+                net.add_log("wave_speed", {{"c", 2}, {"mu", 1}, {"T", -1}}, 0.0, 1e-9);
+                net.add_log("fundamental", {{"f1", 1}, {"L", 1}, {"c", -1}}, -std::log10(2.0), 1e-9);
+
+                const double one_percent = 0.01 / grm::LN10;
+                auto result = net.solve({{"mu", {m.density * (PI * m.thickness * m.thickness), one_percent}},
+                                         {"f1", {110.0, 1e-9}}});
+
+                m.tension = result["T"];
+            }
+            else
+            {
+                m.tension = s[p + "tension"];
+            }
         }
 
         outModel.coupling.c12 = s["coup_1_2"];
