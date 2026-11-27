@@ -6,6 +6,10 @@ Focus purely on the physics and DSP. Write plain C++17 in `models/` and `core/`,
 
 Free software under the AGPL-3.0.
 
+## Video demo
+
+[![Watch the GRM Open Labs demo on YouTube](https://img.youtube.com/vi/HEzpGXRavG8/maxresdefault.jpg)](https://www.youtube.com/watch?v=HEzpGXRavG8)  
+
 ---
 
 ## The GRM Family
