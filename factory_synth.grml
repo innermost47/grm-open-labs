@@ -1,0 +1,223 @@
+# ==============================================================================
+# Richer modal & contact GRML patch (audible, clean headroom, direct note control)
+# ==============================================================================
+
+input pitch = 220.0             # Hz : Fundamental frequency from piano / note input
+input gate = 0.0                # 0..1 : Note gate from piano / note input
+input velocity = 0.8            # 0..1 : Excitation velocity from piano / note input
+
+input density = 7850.0          # kg/m^3 : Material density
+input young = 2.0e11            # Pa : Young's modulus
+input poisson = 0.30            # - : Poisson ratio
+input loss = 1.0e-4             # - : Internal loss factor
+
+input geometry = 0              # 0..5 : Object geometry index
+input thickness = 0.0005        # m : Thickness or radius
+input tension = 70.0            # N : Tension
+input aspect = 1.3              # - : Aspect ratio
+input modes = 4.0               # - : Active mode count
+
+input exciter = 1               # 0: Strike, 1: Pluck, 2: Bow
+input position = 0.13           # 0..1 : Excitation position
+input pickup = 0.80             # 0..1 : Pickup position
+input hammer_mass = 0.01        # kg : Hammer mass
+input hammer_k = 1.0e9          # N/m^p : Contact stiffness
+input hertz_p = 2.5             # - : Hertz exponent
+input strike_v = 2.0            # m/s : Strike velocity
+input pluck_f = 3.0             # N : Pluck force
+input bow_f = 0.5               # N : Bow force
+input bow_v = 0.2               # m/s : Bow velocity
+input damper = 30.0             # 1/s : Release damping
+
+input air_damp = 1.0            # 1/s : Air damping
+input temperature = 20.0        # degC : Air temperature
+input distance = 2.0            # m : Distance
+input room = 8.0                # m : Room size
+input absorption = 0.2          # 0..1 : Wall absorption
+input level = 0.0               # dB : Output level
+
+# State variables
+var prev_gate = 0.0
+var x1 = 0.0
+var v1 = 0.0
+var x2 = 0.0
+var v2 = 0.0
+var x3 = 0.0
+var v3 = 0.0
+var x4 = 0.0
+var v4 = 0.0
+var y_prev = 0.0
+var rev_l = 0.0
+var rev_r = 0.0
+
+node pi_c signed
+node two_pi signed
+node dt_c signed
+node trig signed
+node gate_off signed
+node damp_tot signed
+node stiff_b signed
+node f1 signed
+node f2 signed
+node f3 signed
+node f4 signed
+node e1 signed
+node e2 signed
+node e3 signed
+node e4 signed
+node p1 signed
+node p2 signed
+node p3 signed
+node p4 signed
+node strike_drive signed
+node pluck_drive signed
+node bow_slip signed
+node f_exc signed
+node w1 signed
+node w2 signed
+node w3 signed
+node w4 signed
+node acc1 signed
+node acc2 signed
+node acc3 signed
+node acc4 signed
+node nv1 signed
+node nx1 signed
+node nv2 signed
+node nx2 signed
+node nv3 signed
+node nx3 signed
+node nv4 signed
+node nx4 signed
+node y_cur signed
+node v_rad signed
+node dry_l signed
+node dry_r signed
+node nrev_l signed
+node nrev_r signed
+node lvl_gain signed
+output out
+output out_r
+
+relate pi_def: pi_c = 3.14159265
+relate twopi_def: two_pi = 6.2831853
+relate dt_def: dt_c = 0.00002083333
+
+# Gate edge and damping when gate is low
+relate trig_eq: trig = gate - prev_gate
+relate gateoff_eq: gate_off = 1.0 - gate
+relate damp_eq: damp_tot = air_damp + loss * 5000.0 + gate_off * damper * 0.5
+
+# Stiffness and inharmonic ratios across 4 modes
+relate stiff_eq: stiff_b = 0.02 + (young / 2.0e11) * (thickness / 0.0005) * (aspect / 1.3) * 0.05
+relate f1_eq: f1 = pitch
+relate f2_eq: f2 = pitch * (2.0 + stiff_b)
+relate f3_eq: f3 = pitch * (3.0 + stiff_b * 3.0)
+relate f4_eq: f4 = pitch * (4.2 + stiff_b * 6.0)
+
+# Excitation and pickup weights
+relate e1_eq: e1 = sin(pi_c * position)
+relate e2_eq: e2 = sin(2.0 * pi_c * position)
+relate e3_eq: e3 = sin(3.0 * pi_c * position)
+relate e4_eq: e4 = sin(4.0 * pi_c * position)
+
+relate p1_eq: p1 = sin(pi_c * pickup)
+relate p2_eq: p2 = sin(2.0 * pi_c * pickup)
+relate p3_eq: p3 = sin(3.0 * pi_c * pickup)
+relate p4_eq: p4 = sin(4.0 * pi_c * pickup)
+
+# Strong excitation into modal resonators, scaled cleanly at pickup output
+relate strike_eq: strike_drive = trig * velocity * strike_v * (1.0 + hammer_mass * 500.0) * 40000.0
+relate pluck_eq: pluck_drive = trig * velocity * pluck_f * 25000.0
+relate bow_eq: bow_slip = gate * velocity * bow_f * bow_v * sin(v1 * 25.0 + bow_v * 100.0) * 60000.0
+relate f_exc_eq: f_exc = strike_drive + pluck_drive + bow_slip
+
+# Modal resonators
+relate w1_eq: w1 = two_pi * f1
+relate w2_eq: w2 = two_pi * f2
+relate w3_eq: w3 = two_pi * f3
+relate w4_eq: w4 = two_pi * f4
+
+relate acc1_eq: acc1 = f_exc * e1 * 0.6 - (w1 * w1) * x1 - damp_tot * v1
+relate acc2_eq: acc2 = f_exc * e2 * 1.1 - (w2 * w2) * x2 - (damp_tot * 0.8) * v2
+relate acc3_eq: acc3 = f_exc * e3 * 1.3 - (w3 * w3) * x3 - (damp_tot * 0.7) * v3
+relate acc4_eq: acc4 = f_exc * e4 * 1.5 - (w4 * w4) * x4 - (damp_tot * 0.6) * v4
+
+relate nv1_eq: nv1 = v1 + dt_c * acc1
+relate nx1_eq: nx1 = x1 + dt_c * nv1
+relate nv2_eq: nv2 = v2 + dt_c * acc2
+relate nx2_eq: nx2 = x2 + dt_c * nv2
+relate nv3_eq: nv3 = v3 + dt_c * acc3
+relate nx3_eq: nx3 = x3 + dt_c * nv3
+relate nv4_eq: nv4 = v4 + dt_c * acc4
+relate nx4_eq: nx4 = x4 + dt_c * nv4
+
+rail nx1 0.5
+rail nx2 0.5
+rail nx3 0.5
+rail nx4 0.5
+
+# Surface displacement and radiated velocity scaled into [-0.6, +0.6] range
+relate y_eq: y_cur = p1 * nx1 + p2 * nx2 + p3 * nx3 + p4 * nx4
+relate vrad_eq: v_rad = ((y_cur - y_prev) / dt_c) * 0.03
+rail v_rad 0.6
+
+# Room and level around 0 dB (= 1.0)
+relate lvl_eq: lvl_gain = 1.0 + level * 0.11512925 + (level * 0.11512925) * (level * 0.05756462)
+relate dryl_eq: dry_l = v_rad / (0.3 + distance * 0.5)
+relate dryr_eq: dry_r = v_rad / (0.3 + distance * 0.6)
+
+relate nrevl_eq: nrev_l = rev_l * (0.999 - absorption * 0.003) + dry_l * (room / 60.0) * 0.08
+relate nrevr_eq: nrev_r = rev_r * (0.999 - absorption * 0.003) + dry_r * (room / 60.0) * 0.08
+
+relate out_l_eq: out = (dry_l + rev_l * 0.4) * lvl_gain
+relate out_r_eq: out_r = (dry_r + rev_r * 0.4) * lvl_gain
+
+set prev_gate = gate
+set x1 = nx1
+set v1 = nv1
+set x2 = nx2
+set v2 = nv2
+set x3 = nx3
+set v3 = nv3
+set x4 = nx4
+set v4 = nv4
+set y_prev = y_cur
+set rev_l = nrev_l
+set rev_r = nrev_r
+
+# --- Interface widgets ---
+widget w_geom:   choice(node=geometry, label="Geometry", options=String (fixed ends)=0|Bar (free ends)=1|Membrane (circular)=2|Plate (rectangular)=3|Tube (open ends)=4|Tube (one end closed)=5)
+widget w_exc:    choice(node=exciter, label="Exciter", options=Strike (Hertz contact)=0|Pluck (release)=1|Bow (friction)=2)
+
+widget w_pitch:  labeled_slider(node=pitch, label="Pitch (Hz)", lo=55.0, hi=880.0, def=220.0)
+widget w_gate:   knob(node=gate, label="Gate", lo=0.0, hi=1.0, def=0.0)
+widget w_vel:    knob(node=velocity, label="Velocity", lo=0.0, hi=1.0, def=0.8)
+
+widget w_dens:   knob(node=density, label="Density (kg/m^3)", lo=1.0, hi=20000.0, def=7850.0)
+widget w_young:  knob(node=young, label="Young's modulus (Pa)", lo=1.0e5, hi=4.0e11, def=2.0e11)
+widget w_poiss:  knob(node=poisson, label="Poisson ratio", lo=0.0, hi=0.49, def=0.30)
+widget w_loss:   knob(node=loss, label="Loss factor", lo=1.0e-5, hi=0.1, def=1.0e-4)
+
+widget w_thk:    labeled_slider(node=thickness, label="Thickness / radius (m)", lo=0.0001, hi=0.05, def=0.0005)
+widget w_ten:    labeled_slider(node=tension, label="Tension (N)", lo=1.0, hi=20000.0, def=70.0)
+widget w_asp:    labeled_slider(node=aspect, label="Aspect ratio", lo=0.2, hi=5.0, def=1.3)
+widget w_mod:    labeled_slider(node=modes, label="Modes", lo=4.0, hi=64.0, def=4.0)
+
+widget w_pos:    labeled_slider(node=position, label="Excitation point", lo=0.01, hi=0.99, def=0.13)
+widget w_pic:    labeled_slider(node=pickup, label="Pickup point", lo=0.01, hi=0.99, def=0.80)
+widget w_hmass:  knob(node=hammer_mass, label="Hammer mass (kg)", lo=0.0001, hi=1.0, def=0.01)
+widget w_hk:     knob(node=hammer_k, label="Contact stiffness (N/m^p)", lo=1.0e3, hi=1.0e12, def=1.0e9)
+widget w_hp:     knob(node=hertz_p, label="Hertz exponent", lo=1.0, hi=3.5, def=2.5)
+widget w_vst:    knob(node=strike_v, label="Strike speed (m/s)", lo=0.1, hi=10.0, def=2.0)
+widget w_fpl:    knob(node=pluck_f, label="Pluck force (N)", lo=0.1, hi=50.0, def=3.0)
+widget w_fbo:    knob(node=bow_f, label="Bow force (N)", lo=0.01, hi=5.0, def=0.5)
+widget w_vbo:    knob(node=bow_v, label="Bow speed (m/s)", lo=0.01, hi=2.0, def=0.2)
+widget w_dmp:    knob(node=damper, label="Damper (1/s)", lo=0.0, hi=200.0, def=30.0)
+
+widget w_air:    knob(node=air_damp, label="Air damping (1/s)", lo=0.0, hi=20.0, def=1.0)
+widget w_tmp:    knob(node=temperature, label="Air temperature (degC)", lo=-20.0, hi=40.0, def=20.0)
+widget w_dst:    labeled_slider(node=distance, label="Distance (m)", lo=0.3, hi=30.0, def=2.0)
+widget w_rom:    labeled_slider(node=room, label="Room size (m)", lo=2.0, hi=60.0, def=8.0)
+widget w_abs:    knob(node=absorption, label="Wall absorption", lo=0.01, hi=1.0, def=0.2)
+widget w_lvl:    knob(node=level, label="Level (dB)", lo=-40.0, hi=20.0, def=0.0)
