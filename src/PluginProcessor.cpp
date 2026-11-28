@@ -63,13 +63,13 @@ void GrmOpenLabsAudioProcessor::prepareToPlay(double sampleRate, int /*samplesPe
 
 void GrmOpenLabsAudioProcessor::releaseResources() {}
 
-void GrmOpenLabsAudioProcessor::processBlock(juce::AudioBuffer<float>& buffer, juce::MidiBuffer& midiMessages)
+void GrmOpenLabsAudioProcessor::processBlock(juce::AudioBuffer<float> &buffer, juce::MidiBuffer &midiMessages)
 {
 	juce::ScopedNoDenormals noDenormals;
 
 	keyboardState.processNextMidiBuffer(midiMessages, 0, buffer.getNumSamples(), true);
 
-	if (auto* newModel = mailbox.take())
+	if (auto *newModel = mailbox.take())
 	{
 		engine.updateModel(*newModel);
 	}
@@ -140,28 +140,34 @@ void GrmOpenLabsAudioProcessor::processBlock(juce::AudioBuffer<float>& buffer, j
 	}
 }
 
-juce::AudioProcessorEditor* GrmOpenLabsAudioProcessor::createEditor()
+juce::AudioProcessorEditor *GrmOpenLabsAudioProcessor::createEditor()
 {
 	return new GrmOpenLabsPluginEditor(*this);
 }
 
-void GrmOpenLabsAudioProcessor::getStateInformation(juce::MemoryBlock& destData)
+void GrmOpenLabsAudioProcessor::getStateInformation(juce::MemoryBlock &destData)
 {
 	juce::XmlElement xml("GrmOpenLabs");
 	xml.setAttribute("grmlCode", currentGrmlSource);
 	copyXmlToBinary(xml, destData);
 }
 
-void GrmOpenLabsAudioProcessor::setStateInformation(const void* data, int sizeInBytes)
+void GrmOpenLabsAudioProcessor::setStateInformation(const void *data, int sizeInBytes)
 {
 	auto xml = getXmlFromBinary(data, sizeInBytes);
 	if (xml != nullptr && xml->hasTagName("GrmOpenLabs"))
 	{
 		currentGrmlSource = xml->getStringAttribute("grmlCode", currentGrmlSource);
+		grml::Program prog;
+		std::string err;
+		if (solver != nullptr && grml::Parser::parse(currentGrmlSource.toStdString(), prog, err))
+		{
+			solver->updateProgram(prog);
+		}
 	}
 }
 
-juce::AudioProcessor* JUCE_CALLTYPE createPluginFilter()
+juce::AudioProcessor *JUCE_CALLTYPE createPluginFilter()
 {
 	return new GrmOpenLabsAudioProcessor();
 }

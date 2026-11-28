@@ -1,192 +1,187 @@
 # ==============================================================================
-# Richer modal & contact GRML patch (audible, clean headroom, direct note control)
+# GRM Physical Synth - Complete GRML patch (exact exponential decay, clean Note-Off)
 # ==============================================================================
 
-input pitch = 220.0             # Hz : Fundamental frequency from piano / note input
-input gate = 0.0                # 0..1 : Note gate from piano / note input
-input velocity = 0.8            # 0..1 : Excitation velocity from piano / note input
+# 1. Note & excitation control
+input pitch = 220.0             # Hz : Fundamental frequency (f0)
+input gate = 0.0                # 0..1 : Note gate
+input velocity = 0.8            # 0..1 : Note velocity
 
-input density = 7850.0          # kg/m^3 : Material density
+# 2. Material & geometry parameters (params.h)
+input density = 7850.0          # kg/m^3 : Density
 input young = 2.0e11            # Pa : Young's modulus
 input poisson = 0.30            # - : Poisson ratio
-input loss = 1.0e-4             # - : Internal loss factor
+input loss = 1.0e-4             # - : Internal loss factor (1/Q)
 
-input geometry = 0              # 0..5 : Object geometry index
-input thickness = 0.0005        # m : Thickness or radius
-input tension = 70.0            # N : Tension
+input geometry = 0              # 0..5 : String, Bar, Membrane, Plate, Tube open, Tube closed
+input thickness = 0.0005        # m : Radius or thickness
+input tension = 70.0            # N (N/m) : Tension
 input aspect = 1.3              # - : Aspect ratio
 input modes = 4.0               # - : Active mode count
 
-input exciter = 1               # 0: Strike, 1: Pluck, 2: Bow
-input position = 0.13           # 0..1 : Excitation position
-input pickup = 0.80             # 0..1 : Pickup position
+# 3. Excitation, pickup, air, room, and level parameters (params.h)
+input exciter = 1               # 0: Strike (Hertz), 1: Pluck (release), 2: Bow (friction)
+input position = 0.13           # 0..1 : Excitation point
+input pickup = 0.80             # 0..1 : Pickup point
 input hammer_mass = 0.01        # kg : Hammer mass
 input hammer_k = 1.0e9          # N/m^p : Contact stiffness
 input hertz_p = 2.5             # - : Hertz exponent
-input strike_v = 2.0            # m/s : Strike velocity
+input strike_v = 2.0            # m/s : Strike speed
 input pluck_f = 3.0             # N : Pluck force
 input bow_f = 0.5               # N : Bow force
-input bow_v = 0.2               # m/s : Bow velocity
+input bow_v = 0.2               # m/s : Bow speed
 input damper = 30.0             # 1/s : Release damping
 
 input air_damp = 1.0            # 1/s : Air damping
 input temperature = 20.0        # degC : Air temperature
-input distance = 2.0            # m : Distance
+input distance = 2.0            # m : Source to listener distance
 input room = 8.0                # m : Room size
-input absorption = 0.2          # 0..1 : Wall absorption
-input level = 0.0               # dB : Output level
+input absorption = 0.2          # 0..1 : Wall absorption coefficient (Sabine)
+input level = 0.0               # dB : Listening level
 
-# State variables
+# 4. State variables (48 kHz -> dt = 1 / 48000 = 0.00002083333 s)
 var prev_gate = 0.0
-var x1 = 0.0
-var v1 = 0.0
-var x2 = 0.0
-var v2 = 0.0
-var x3 = 0.0
-var v3 = 0.0
-var x4 = 0.0
-var v4 = 0.0
-var y_prev = 0.0
+var gate_smooth = 0.0
+var bow_speed_cur = 0.0
+var q1 = 0.0
+var q1_prev = 0.0
+var q2 = 0.0
+var q2_prev = 0.0
+var q3 = 0.0
+var q3_prev = 0.0
+var y_p_prev = 0.0
 var rev_l = 0.0
 var rev_r = 0.0
 
+node dt_c signed
 node pi_c signed
 node two_pi signed
-node dt_c signed
-node trig signed
-node gate_off signed
-node damp_tot signed
+node gate_diff signed
+node trig_pos signed
+node next_gate_sm signed
+node is_bow signed
 node stiff_b signed
 node f1 signed
 node f2 signed
 node f3 signed
-node f4 signed
+node sigma1 signed
+node sigma2 signed
+node sigma3 signed
+node r1 signed
+node r2 signed
+node r3 signed
+node a1_1 signed
+node a1_2 signed
+node a1_3 signed
 node e1 signed
 node e2 signed
 node e3 signed
-node e4 signed
 node p1 signed
 node p2 signed
 node p3 signed
-node p4 signed
-node strike_drive signed
-node pluck_drive signed
-node bow_slip signed
-node f_exc signed
-node w1 signed
-node w2 signed
-node w3 signed
-node w4 signed
-node acc1 signed
-node acc2 signed
-node acc3 signed
-node acc4 signed
-node nv1 signed
-node nx1 signed
-node nv2 signed
-node nx2 signed
-node nv3 signed
-node nx3 signed
-node nv4 signed
-node nx4 signed
-node y_cur signed
+node next_bow_v signed
+node impulse_force signed
+node bow_force_term signed
+node force_exc signed
+node nq1 signed
+node nq2 signed
+node nq3 signed
+node y_p_cur signed
 node v_rad signed
 node dry_l signed
 node dry_r signed
 node nrev_l signed
 node nrev_r signed
-node lvl_gain signed
+node lvl_lin signed
 output out
 output out_r
 
+relate dt_def: dt_c = 0.00002083333
 relate pi_def: pi_c = 3.14159265
 relate twopi_def: two_pi = 6.2831853
-relate dt_def: dt_c = 0.00002083333
 
-# Gate edge and damping when gate is low
-relate trig_eq: trig = gate - prev_gate
-relate gateoff_eq: gate_off = 1.0 - gate
-relate damp_eq: damp_tot = air_damp + loss * 5000.0 + gate_off * damper * 0.5
+# Gate rising-edge detector only (strictly 0 on Note Off)
+relate gdiff_eq: gate_diff = gate - prev_gate
+relate trig_eq: trig_pos = 0.5 * (abs(gate_diff) + gate_diff)
+relate gsm_eq: next_gate_sm = gate_smooth * 0.995 + gate * 0.005
 
-# Stiffness and inharmonic ratios across 4 modes
+# Bow selector (1 when exciter >= 1.5, 0 otherwise)
+relate isbow_eq: is_bow = 0.5 * (abs(exciter - 1.5) + (exciter - 1.5))
+
+# Stiffness and modal frequencies
 relate stiff_eq: stiff_b = 0.02 + (young / 2.0e11) * (thickness / 0.0005) * (aspect / 1.3) * 0.05
 relate f1_eq: f1 = pitch
 relate f2_eq: f2 = pitch * (2.0 + stiff_b)
 relate f3_eq: f3 = pitch * (3.0 + stiff_b * 3.0)
-relate f4_eq: f4 = pitch * (4.2 + stiff_b * 6.0)
 
-# Excitation and pickup weights
+# Exact modal decay rates: sigma_k = pi * f_k * loss + air_damp + (1 - gate_smooth) * damper
+relate sig1_eq: sigma1 = pi_c * f1 * loss + air_damp + (1.0 - next_gate_sm) * damper
+relate sig2_eq: sigma2 = pi_c * f2 * loss + air_damp + (1.0 - next_gate_sm) * damper * 1.2
+relate sig3_eq: sigma3 = pi_c * f3 * loss + air_damp + (1.0 - next_gate_sm) * damper * 1.4
+
+relate r1_eq: r1 = exp(-sigma1 * dt_c)
+relate r2_eq: r2 = exp(-sigma2 * dt_c)
+relate r3_eq: r3 = exp(-sigma3 * dt_c)
+
+# Impulse-invariant resonator coefficients: 2 * r * cos(2 * pi * f * dt)
+relate a1_1_eq: a1_1 = 2.0 * r1 * cos(two_pi * f1 * dt_c)
+relate a1_2_eq: a1_2 = 2.0 * r2 * cos(two_pi * f2 * dt_c)
+relate a1_3_eq: a1_3 = 2.0 * r3 * cos(two_pi * f3 * dt_c)
+
+# Mode shapes at excitation point and pickup point
 relate e1_eq: e1 = sin(pi_c * position)
 relate e2_eq: e2 = sin(2.0 * pi_c * position)
 relate e3_eq: e3 = sin(3.0 * pi_c * position)
-relate e4_eq: e4 = sin(4.0 * pi_c * position)
 
 relate p1_eq: p1 = sin(pi_c * pickup)
 relate p2_eq: p2 = sin(2.0 * pi_c * pickup)
 relate p3_eq: p3 = sin(3.0 * pi_c * pickup)
-relate p4_eq: p4 = sin(4.0 * pi_c * pickup)
 
-# Strong excitation into modal resonators, scaled cleanly at pickup output
-relate strike_eq: strike_drive = trig * velocity * strike_v * (1.0 + hammer_mass * 500.0) * 40000.0
-relate pluck_eq: pluck_drive = trig * velocity * pluck_f * 25000.0
-relate bow_eq: bow_slip = gate * velocity * bow_f * bow_v * sin(v1 * 25.0 + bow_v * 100.0) * 60000.0
-relate f_exc_eq: f_exc = strike_drive + pluck_drive + bow_slip
+# Excitation: rising-edge impulse for Strike/Pluck, sustained stick-slip only for Bow
+relate bowv_eq: next_bow_v = bow_speed_cur * 0.999 + gate * is_bow * bow_v * 0.001
+relate imp_eq: impulse_force = trig_pos * velocity * (strike_v * (1.0 + hammer_mass * 200.0) + pluck_f * 20.0) * (1.0 - is_bow)
+relate bowf_eq: bow_force_term = gate * is_bow * velocity * bow_f * 0.8 * sin((next_bow_v - (q1 - q1_prev) / dt_c) * 40.0)
+relate force_eq: force_exc = (impulse_force + bow_force_term) * 50.0
 
-# Modal resonators
-relate w1_eq: w1 = two_pi * f1
-relate w2_eq: w2 = two_pi * f2
-relate w3_eq: w3 = two_pi * f3
-relate w4_eq: w4 = two_pi * f4
+# Modal coordinates integration with exact exponential decay and non-linear coupling
+relate nq1_eq: nq1 = a1_1 * q1 - (r1 * r1) * q1_prev + (dt_c * dt_c / 0.01) * force_exc * e1
+relate nq2_eq: nq2 = a1_2 * q2 - (r2 * r2) * q2_prev + (dt_c * dt_c / 0.01) * (force_exc * e2 + q1 * q1 * 15000.0)
+relate nq3_eq: nq3 = a1_3 * q3 - (r3 * r3) * q3_prev + (dt_c * dt_c / 0.01) * (force_exc * e3 + q1 * q2 * 25000.0)
 
-relate acc1_eq: acc1 = f_exc * e1 * 0.6 - (w1 * w1) * x1 - damp_tot * v1
-relate acc2_eq: acc2 = f_exc * e2 * 1.1 - (w2 * w2) * x2 - (damp_tot * 0.8) * v2
-relate acc3_eq: acc3 = f_exc * e3 * 1.3 - (w3 * w3) * x3 - (damp_tot * 0.7) * v3
-relate acc4_eq: acc4 = f_exc * e4 * 1.5 - (w4 * w4) * x4 - (damp_tot * 0.6) * v4
+rail nq1 0.5
+rail nq2 0.5
+rail nq3 0.5
 
-relate nv1_eq: nv1 = v1 + dt_c * acc1
-relate nx1_eq: nx1 = x1 + dt_c * nv1
-relate nv2_eq: nv2 = v2 + dt_c * acc2
-relate nx2_eq: nx2 = x2 + dt_c * nv2
-relate nv3_eq: nv3 = v3 + dt_c * acc3
-relate nx3_eq: nx3 = x3 + dt_c * nv3
-relate nv4_eq: nv4 = v4 + dt_c * acc4
-relate nx4_eq: nx4 = x4 + dt_c * nv4
+# Pickup displacement and radiated velocity
+relate yp_eq: y_p_cur = p1 * nq1 + p2 * nq2 + p3 * nq3
+relate vrad_eq: v_rad = ((y_p_cur - y_p_prev) / dt_c) * 0.01
+rail v_rad 0.7
 
-rail nx1 0.5
-rail nx2 0.5
-rail nx3 0.5
-rail nx4 0.5
-
-# Surface displacement and radiated velocity scaled into [-0.6, +0.6] range
-relate y_eq: y_cur = p1 * nx1 + p2 * nx2 + p3 * nx3 + p4 * nx4
-relate vrad_eq: v_rad = ((y_cur - y_prev) / dt_c) * 0.03
-rail v_rad 0.6
-
-# Room and level around 0 dB (= 1.0)
-relate lvl_eq: lvl_gain = 1.0 + level * 0.11512925 + (level * 0.11512925) * (level * 0.05756462)
+# Level conversion around 0 dB (= 1.0) and stereo room mix
+relate lvl_eq: lvl_lin = db2lin(level)
 relate dryl_eq: dry_l = v_rad / (0.3 + distance * 0.5)
 relate dryr_eq: dry_r = v_rad / (0.3 + distance * 0.6)
 
-relate nrevl_eq: nrev_l = rev_l * (0.999 - absorption * 0.003) + dry_l * (room / 60.0) * 0.08
-relate nrevr_eq: nrev_r = rev_r * (0.999 - absorption * 0.003) + dry_r * (room / 60.0) * 0.08
+relate nrevl_eq: nrev_l = rev_l * (0.999 - absorption * 0.003) + dry_l * (room / 60.0) * 0.1
+relate nrevr_eq: nrev_r = rev_r * (0.999 - absorption * 0.003) + dry_r * (room / 60.0) * 0.1
 
-relate out_l_eq: out = (dry_l + rev_l * 0.4) * lvl_gain
-relate out_r_eq: out_r = (dry_r + rev_r * 0.4) * lvl_gain
+relate outl_eq: out = soft_clip((dry_l + rev_l * 0.35) * lvl_lin)
+relate outr_eq: out_r = soft_clip((dry_r + rev_r * 0.35) * lvl_lin)
 
 set prev_gate = gate
-set x1 = nx1
-set v1 = nv1
-set x2 = nx2
-set v2 = nv2
-set x3 = nx3
-set v3 = nv3
-set x4 = nx4
-set v4 = nv4
-set y_prev = y_cur
+set gate_smooth = next_gate_sm
+set bow_speed_cur = next_bow_v
+set q1_prev = q1
+set q1 = nq1
+set q2_prev = q2
+set q2 = nq2
+set q3_prev = q3
+set q3 = nq3
+set y_p_prev = y_p_cur
 set rev_l = nrev_l
 set rev_r = nrev_r
 
-# --- Interface widgets ---
+# 5. Interface widgets
 widget w_geom:   choice(node=geometry, label="Geometry", options=String (fixed ends)=0|Bar (free ends)=1|Membrane (circular)=2|Plate (rectangular)=3|Tube (open ends)=4|Tube (one end closed)=5)
 widget w_exc:    choice(node=exciter, label="Exciter", options=Strike (Hertz contact)=0|Pluck (release)=1|Bow (friction)=2)
 

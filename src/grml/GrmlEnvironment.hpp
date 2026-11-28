@@ -2,14 +2,16 @@
 // Copyright (C) 2026 Anthony Charretier
 #pragma once
 
-#include <string>
-#include <vector>
-#include <unordered_map>
-#include <memory>
-#include <cmath>
-#include <cctype>
-#include <stack>
+#include "GrmlDsp.hpp"
+
 #include <algorithm>
+#include <cctype>
+#include <cmath>
+#include <memory>
+#include <stack>
+#include <string>
+#include <unordered_map>
+#include <vector>
 
 namespace grml
 {
@@ -70,6 +72,9 @@ namespace grml
 		Sqrt,
 		Tanh,
 		Abs,
+		DbToLin,
+		SoundSpeed,
+		SoftClip,
 		Pluck,
 		HertzStrike,
 		BowFriction
@@ -82,9 +87,7 @@ namespace grml
 		std::string nodeName;
 		std::vector<ExprNode> children;
 
-		mutable double state[4] = { 0.0, 0.0, 0.0, 0.0 };
-
-		inline double eval(const std::unordered_map<std::string, double>& env) const noexcept
+		inline double eval(const std::unordered_map<std::string, double> &env) const noexcept
 		{
 			switch (op)
 			{
@@ -105,12 +108,18 @@ namespace grml
 				return children[0].eval(env) * children[1].eval(env);
 			case OpType::Div:
 			{
-				double d = children[1].eval(env);
-				return (std::abs(d) > 1e-12) ? children[0].eval(env) / d : 0.0;
+				const double d = children[1].eval(env);
+				return (std::abs(d) > 1e-12) ? (children[0].eval(env) / d) : 0.0;
 			}
 			case OpType::Pow:
-				return std::pow(children[0].eval(env), children[1].eval(env));
-
+			{
+				const double base = children[0].eval(env);
+				const double expVal = children[1].eval(env);
+				if (base < 0.0 && std::floor(expVal) != expVal)
+					return 0.0;
+				const double res = std::pow(base, expVal);
+				return std::isfinite(res) ? res : 0.0;
+			}
 			case OpType::Sin:
 				return std::sin(children[0].eval(env));
 			case OpType::Cos:
@@ -123,45 +132,17 @@ namespace grml
 				return std::tanh(children[0].eval(env));
 			case OpType::Abs:
 				return std::abs(children[0].eval(env));
-
+			case OpType::DbToLin:
+				return dsp::dbToLinear(children[0].eval(env));
+			case OpType::SoundSpeed:
+				return dsp::soundSpeed(children[0].eval(env));
+			case OpType::SoftClip:
+				return dsp::softClip(children[0].eval(env));
 			case OpType::Pluck:
-			{
-				double gate = children[0].eval(env);
-				double force = children[1].eval(env);
-
-				if (gate > 0.5 && state[0] <= 0.5)
-				{
-					state[1] = force;
-				}
-				state[0] = gate;
-
-				double outForce = state[1];
-				return outForce;
-			}
-
 			case OpType::HertzStrike:
-			{
-				double gate = children[0].eval(env);
-				double vel = children[1].eval(env);
-				double k = children.size() > 2 ? children[2].eval(env) : 1.0;
-				if (gate > 0.5 && state[0] <= 0.5)
-				{
-					state[1] = vel * std::max(1.0, std::log10(std::max(10.0, k)) * 0.2);
-				}
-				state[0] = gate;
-				double outForce = state[1];
-
-				return outForce;
-			}
-
 			case OpType::BowFriction:
-			{
-				double v = children[0].eval(env);
-				double force = children[1].eval(env);
-				constexpr double a = 100.0;
-				double phi = std::sqrt(2.0 * a) * v * std::exp(-a * v * v + 0.5);
-				return force * 0.8 * phi;
-			}
+
+				return 0.0;
 			}
 			return 0.0;
 		}
@@ -206,115 +187,121 @@ namespace grml
 	class ExpressionCompiler
 	{
 	public:
-		static ExprNode compile(const std::string& expressionStr)
+		static ExprNode compile(const std::string &expressionStr)
 		{
 			std::vector<Token> tokens = tokenize(expressionStr);
 			if (tokens.empty())
-				return ExprNode{ OpType::Value, 0.0, "", {} };
+				return ExprNode{OpType::Value, 0.0, "", {}};
 
 			std::stack<ExprNode> outputStack;
 			std::stack<Token> opStack;
 
 			auto applyOp = [&]()
+			{
+				if (opStack.empty())
+					return;
+				Token op = opStack.top();
+				opStack.pop();
+
+				if (op.type == TokenType::Function)
 				{
-					if (opStack.empty())
-						return;
-					Token op = opStack.top();
-					opStack.pop();
+					ExprNode fnNode;
+					if (op.strVal == "sin")
+						fnNode.op = OpType::Sin;
+					else if (op.strVal == "cos")
+						fnNode.op = OpType::Cos;
+					else if (op.strVal == "exp")
+						fnNode.op = OpType::Exp;
+					else if (op.strVal == "sqrt")
+						fnNode.op = OpType::Sqrt;
+					else if (op.strVal == "tanh")
+						fnNode.op = OpType::Tanh;
+					else if (op.strVal == "abs")
+						fnNode.op = OpType::Abs;
+					else if (op.strVal == "db2lin")
+						fnNode.op = OpType::DbToLin;
+					else if (op.strVal == "sound_speed")
+						fnNode.op = OpType::SoundSpeed;
+					else if (op.strVal == "soft_clip")
+						fnNode.op = OpType::SoftClip;
+					else if (op.strVal == "pluck")
+						fnNode.op = OpType::Pluck;
+					else if (op.strVal == "strike")
+						fnNode.op = OpType::HertzStrike;
+					else if (op.strVal == "bow")
+						fnNode.op = OpType::BowFriction;
+					else
+						fnNode.op = OpType::Sin;
 
-					if (op.type == TokenType::Function)
+					const int argCount = op.argCount;
+					std::vector<ExprNode> args(argCount);
+					for (int k = argCount - 1; k >= 0; --k)
 					{
-						ExprNode fnNode;
-						if (op.strVal == "sin")
-							fnNode.op = OpType::Sin;
-						else if (op.strVal == "cos")
-							fnNode.op = OpType::Cos;
-						else if (op.strVal == "exp")
-							fnNode.op = OpType::Exp;
-						else if (op.strVal == "sqrt")
-							fnNode.op = OpType::Sqrt;
-						else if (op.strVal == "tanh")
-							fnNode.op = OpType::Tanh;
-						else if (op.strVal == "abs")
-							fnNode.op = OpType::Abs;
-						else if (op.strVal == "pluck")
-							fnNode.op = OpType::Pluck;
-						else if (op.strVal == "strike")
-							fnNode.op = OpType::HertzStrike;
-						else if (op.strVal == "bow")
-							fnNode.op = OpType::BowFriction;
-						else
-							fnNode.op = OpType::Sin;
-
-						int argCount = op.argCount;
-						std::vector<ExprNode> args(argCount);
-						for (int k = argCount - 1; k >= 0; --k)
+						if (!outputStack.empty())
 						{
-							if (!outputStack.empty())
-							{
-								args[k] = outputStack.top();
-								outputStack.pop();
-							}
+							args[k] = outputStack.top();
+							outputStack.pop();
 						}
-						fnNode.children = std::move(args);
-						outputStack.push(fnNode);
-						return;
 					}
+					fnNode.children = std::move(args);
+					outputStack.push(fnNode);
+					return;
+				}
 
-					if (op.type == TokenType::UnaryMinus)
-					{
-						if (outputStack.empty())
-							return;
-						ExprNode operand = outputStack.top();
-						outputStack.pop();
-						ExprNode node;
-						node.op = OpType::Neg;
-						node.children.push_back(operand);
-						outputStack.push(node);
+				if (op.type == TokenType::UnaryMinus)
+				{
+					if (outputStack.empty())
 						return;
-					}
-
-					if (outputStack.size() < 2)
-						return;
-					ExprNode right = outputStack.top();
+					ExprNode operand = outputStack.top();
 					outputStack.pop();
-					ExprNode left = outputStack.top();
-					outputStack.pop();
-
 					ExprNode node;
-					switch (op.opChar)
-					{
-					case '+':
-						node.op = OpType::Add;
-						break;
-					case '-':
-						node.op = OpType::Sub;
-						break;
-					case '*':
-						node.op = OpType::Mul;
-						break;
-					case '/':
-						node.op = OpType::Div;
-						break;
-					case '^':
-						node.op = OpType::Pow;
-						break;
-					default:
-						node.op = OpType::Add;
-						break;
-					}
-					node.children.push_back(left);
-					node.children.push_back(right);
+					node.op = OpType::Neg;
+					node.children.push_back(operand);
 					outputStack.push(node);
-				};
+					return;
+				}
+
+				if (outputStack.size() < 2)
+					return;
+				ExprNode right = outputStack.top();
+				outputStack.pop();
+				ExprNode left = outputStack.top();
+				outputStack.pop();
+
+				ExprNode node;
+				switch (op.opChar)
+				{
+				case '+':
+					node.op = OpType::Add;
+					break;
+				case '-':
+					node.op = OpType::Sub;
+					break;
+				case '*':
+					node.op = OpType::Mul;
+					break;
+				case '/':
+					node.op = OpType::Div;
+					break;
+				case '^':
+					node.op = OpType::Pow;
+					break;
+				default:
+					node.op = OpType::Add;
+					break;
+				}
+				node.children.push_back(left);
+				node.children.push_back(right);
+				outputStack.push(node);
+			};
 
 			for (size_t idx = 0; idx < tokens.size(); ++idx)
 			{
-				const auto& tok = tokens[idx];
+				const auto &tok = tokens[idx];
 				if (tok.type == TokenType::Number)
-					outputStack.push(ExprNode{ OpType::Value, tok.numVal, "", {} });
+					outputStack.push(ExprNode{OpType::Value, tok.numVal, "", {}});
 				else if (tok.type == TokenType::Identifier)
-					outputStack.push(ExprNode{ OpType::NodeRead, 0.0, tok.strVal, {} });
+					outputStack.push(ExprNode{OpType::NodeRead, 0.0, tok.strVal, {}});
 				else if (tok.type == TokenType::Function)
 					opStack.push(tok);
 				else if (tok.type == TokenType::Comma)
@@ -337,7 +324,7 @@ namespace grml
 				else if (tok.type == TokenType::Operator || tok.type == TokenType::UnaryMinus)
 				{
 					while (!opStack.empty() && opStack.top().type != TokenType::OpenParen &&
-						(precedence(opStack.top()) > precedence(tok) ||
+						   (precedence(opStack.top()) > precedence(tok) ||
 							(precedence(opStack.top()) == precedence(tok) && tok.opChar != '^')))
 					{
 						applyOp();
@@ -349,7 +336,7 @@ namespace grml
 			while (!opStack.empty())
 				applyOp();
 
-			return outputStack.empty() ? ExprNode{ OpType::Value, 0.0, "", {} } : outputStack.top();
+			return outputStack.empty() ? ExprNode{OpType::Value, 0.0, "", {}} : outputStack.top();
 		}
 
 	private:
@@ -374,7 +361,7 @@ namespace grml
 			int argCount = 1;
 		};
 
-		static int precedence(const Token& t)
+		static int precedence(const Token &t)
 		{
 			if (t.type == TokenType::UnaryMinus)
 				return 4;
@@ -387,9 +374,10 @@ namespace grml
 			return 0;
 		}
 
-		static bool isFunction(const std::string& name, int& argCount)
+		static bool isFunction(const std::string &name, int &argCount)
 		{
-			if (name == "sin" || name == "cos" || name == "exp" || name == "sqrt" || name == "tanh" || name == "abs")
+			if (name == "sin" || name == "cos" || name == "exp" || name == "sqrt" || name == "tanh" || name == "abs" ||
+				name == "db2lin" || name == "sound_speed" || name == "soft_clip")
 			{
 				argCount = 1;
 				return true;
@@ -412,7 +400,7 @@ namespace grml
 			return false;
 		}
 
-		static std::vector<Token> tokenize(const std::string& expr)
+		static std::vector<Token> tokenize(const std::string &expr)
 		{
 			std::vector<Token> tokens;
 			size_t i = 0;
@@ -420,7 +408,7 @@ namespace grml
 
 			while (i < expr.size())
 			{
-				if (std::isspace(expr[i]))
+				if (std::isspace(static_cast<unsigned char>(expr[i])))
 				{
 					++i;
 					continue;
@@ -428,46 +416,47 @@ namespace grml
 
 				if (expr[i] == ',')
 				{
-					tokens.push_back({ TokenType::Comma, ',', 0.0, "", 0 });
+					tokens.push_back({TokenType::Comma, ',', 0.0, "", 0});
 					expectUnary = true;
 					++i;
 				}
 				else if (expr[i] == '(')
 				{
-					tokens.push_back({ TokenType::OpenParen, '(', 0.0, "", 0 });
+					tokens.push_back({TokenType::OpenParen, '(', 0.0, "", 0});
 					expectUnary = true;
 					++i;
 				}
 				else if (expr[i] == ')')
 				{
-					tokens.push_back({ TokenType::CloseParen, ')', 0.0, "", 0 });
+					tokens.push_back({TokenType::CloseParen, ')', 0.0, "", 0});
 					expectUnary = false;
 					++i;
 				}
 				else if (expr[i] == '+' || expr[i] == '-' || expr[i] == '*' || expr[i] == '/' || expr[i] == '^')
 				{
 					if (expr[i] == '-' && expectUnary)
-						tokens.push_back({ TokenType::UnaryMinus, '-', 0.0, "", 0 });
+						tokens.push_back({TokenType::UnaryMinus, '-', 0.0, "", 0});
 					else
-						tokens.push_back({ TokenType::Operator, expr[i], 0.0, "", 0 });
+						tokens.push_back({TokenType::Operator, expr[i], 0.0, "", 0});
 					expectUnary = true;
 					++i;
 				}
-				else if (std::isdigit(expr[i]) || expr[i] == '.')
+				else if (std::isdigit(static_cast<unsigned char>(expr[i])) || expr[i] == '.')
 				{
 					size_t start = i;
-					while (i < expr.size() && (std::isdigit(expr[i]) || expr[i] == '.' || expr[i] == 'e' || expr[i] == 'E' ||
-						((expr[i] == '-' || expr[i] == '+') && (expr[i - 1] == 'e' || expr[i - 1] == 'E'))))
+					while (i < expr.size() && (std::isdigit(static_cast<unsigned char>(expr[i])) || expr[i] == '.' ||
+											   expr[i] == 'e' || expr[i] == 'E' ||
+											   ((expr[i] == '-' || expr[i] == '+') && i > start && (expr[i - 1] == 'e' || expr[i - 1] == 'E'))))
 						++i;
-					tokens.push_back({ TokenType::Number, 0, std::stod(expr.substr(start, i - start)), "", 0 });
+					tokens.push_back({TokenType::Number, 0, std::stod(expr.substr(start, i - start)), "", 0});
 					expectUnary = false;
 				}
-				else if (std::isalpha(expr[i]) || expr[i] == '_')
+				else if (std::isalpha(static_cast<unsigned char>(expr[i])) || expr[i] == '_')
 				{
 					size_t start = i;
-					while (i < expr.size() && (std::isalnum(expr[i]) || expr[i] == '_'))
+					while (i < expr.size() && (std::isalnum(static_cast<unsigned char>(expr[i])) || expr[i] == '_'))
 						++i;
-					std::string ident = expr.substr(start, i - start);
+					const std::string ident = expr.substr(start, i - start);
 
 					int args = 1;
 					if (isFunction(ident, args))
@@ -480,7 +469,7 @@ namespace grml
 					}
 					else
 					{
-						tokens.push_back({ TokenType::Identifier, 0, 0.0, ident, 0 });
+						tokens.push_back({TokenType::Identifier, 0, 0.0, ident, 0});
 					}
 					expectUnary = false;
 				}

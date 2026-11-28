@@ -43,6 +43,7 @@ target_sources(GrmOpenLabs PRIVATE
     src/grml/GrmlParser.hpp
     src/grml/GrmlEnvironment.hpp
     src/grml/GrmlTokeniser.hpp
+    src/grml/GrmlDsp.hpp
 
     src/engine/AgnosticEngine.hpp
     src/engine/DynamicSolverThread.hpp
