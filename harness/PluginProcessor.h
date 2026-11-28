@@ -40,9 +40,9 @@ public:
 
 private:
     juce::AudioProcessorValueTreeState apvts;
-    grmg::Mailbox<poc::Model> mailbox;
+    grmg::Mailbox<instrument::Model> mailbox;
     std::unique_ptr<SolverThread> solver;
-    poc::Engine engine;
+    instrument::Engine engine;
     juce::MidiKeyboardState keyboardState;
 
     static juce::AudioProcessorValueTreeState::ParameterLayout createLayout();

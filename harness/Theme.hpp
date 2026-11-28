@@ -82,7 +82,7 @@ namespace grm
 #if __has_include("custom_theme.hpp")
 #include "custom_theme.hpp"
 #else
-namespace poc
+namespace instrument
 {
     inline grm::Theme get_instrument_theme()
     {

@@ -3,7 +3,7 @@
 #pragma once
 #include "InstrumentContract.hpp"
 
-namespace poc
+namespace instrument
 {
 
     constexpr int NUM_MODULES = 4;
@@ -76,4 +76,4 @@ namespace poc
         double masterLevel = 0.0;
     };
 
-} // namespace poc
+} // namespace instrument

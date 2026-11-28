@@ -153,7 +153,7 @@ Users can reskin their instrument by creating a single optional `custom_theme.hp
 #pragma once
 #include "Theme.hpp"
 
-namespace poc {
+namespace instrument  {
 
 inline grm::Theme get_instrument_theme() {
     grm::Theme t;
@@ -165,7 +165,7 @@ inline grm::Theme get_instrument_theme() {
     return t;
 }
 
-} // namespace poc
+} // namespace instrument 
 ```
 
 If `custom_theme.hpp` is absent, the harness cleanly defaults to its built-in dark cyan theme.

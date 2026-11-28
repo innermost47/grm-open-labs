@@ -8,7 +8,7 @@ GrmOpenLabsPluginEditor::GrmOpenLabsPluginEditor(GrmOpenLabsAudioProcessor &p)
     : AudioProcessorEditor(&p),
       processor(p),
       keyboard(p.getKeyboardState(), juce::MidiKeyboardComponent::horizontalKeyboard),
-      theme(poc::get_instrument_theme()),
+      theme(instrument::get_instrument_theme()),
       customLookAndFeel(theme)
 {
     buildColumnLayout();
@@ -39,7 +39,7 @@ GrmOpenLabsPluginEditor::~GrmOpenLabsPluginEditor()
 
 void GrmOpenLabsPluginEditor::buildColumnLayout()
 {
-    const auto &defs = poc::get_model_parameters();
+    const auto &defs = instrument::get_model_parameters();
 
     bool hasModules = false;
     for (const auto &d : defs)
@@ -207,7 +207,7 @@ juce::AudioProcessorValueTreeState::ParameterLayout GrmOpenLabsAudioProcessor::c
 {
     std::vector<std::unique_ptr<juce::RangedAudioParameter>> params;
 
-    for (const auto &def : poc::get_model_parameters())
+    for (const auto &def : instrument::get_model_parameters())
     {
         if (def.type == grm::ParamType::Choice)
         {

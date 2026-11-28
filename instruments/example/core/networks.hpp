@@ -3,7 +3,7 @@
 #include "grm.hpp"
 #include "models/model.hpp"
 
-namespace poc
+namespace instrument
 {
 
     static constexpr double PI = 3.14159265358979323846;
@@ -120,4 +120,4 @@ namespace poc
         outModel.room.air_a = std::exp(-2.0 * PI * 10000.0 / sampleRate);
     }
 
-} // namespace poc
+} // namespace instrument

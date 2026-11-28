@@ -4,7 +4,7 @@
 #include "InstrumentContract.hpp"
 #include <vector>
 
-namespace poc
+namespace instrument
 {
 
     inline const std::vector<grm::ParamDef> &get_model_parameters()
@@ -57,4 +57,4 @@ namespace poc
         return defs;
     }
 
-} // namespace poc
+} // namespace instrument

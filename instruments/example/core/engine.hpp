@@ -7,7 +7,7 @@
 #include <algorithm>
 #include "models/model.hpp"
 
-namespace poc
+namespace instrument
 {
 
     static constexpr double SQRT2 = 1.41421356237309504880;
@@ -460,4 +460,4 @@ namespace poc
         double smoothGain = 1.0;
     };
 
-} // namespace poc
+} // namespace instrument
