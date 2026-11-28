@@ -316,8 +316,8 @@ relate vrad_eq: v_rad = ((y_p_cur - y_p_prev) / dt_c) * 0.01
 rail v_rad 0.7
 
 relate lvl_eq: lvl_lin = db2lin(level)
-relate outl_eq: out = soft_clip(room_l(v_rad, room, absorption, distance, temperature) * lvl_lin)
-relate outr_eq: out_r = soft_clip(room_r() * lvl_lin)
+relate outl_eq: out = room_l(v_rad, room, absorption, distance, temperature) * lvl_lin
+relate outr_eq: out_r = room_r() * lvl_lin
 
 set prev_gate = gate
 set gate_smooth = next_gate_sm

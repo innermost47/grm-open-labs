@@ -106,151 +106,178 @@ namespace grml
 
 		inline double eval(const std::unordered_map<std::string, double> &env) const noexcept
 		{
+			auto childVal = [&](size_t idx, double fallback = 0.0) noexcept -> double
+			{
+				if (idx >= children.size())
+					return dsp::sanitize(fallback);
+				return dsp::sanitize(children[idx].eval(env), fallback);
+			};
+
+			double out = 0.0;
 			switch (op)
 			{
 			case OpType::Value:
-				return constantValue;
+				out = dsp::sanitize(constantValue);
+				break;
 			case OpType::NodeRead:
 			{
 				auto it = env.find(nodeName);
-				return (it != env.end()) ? it->second : 0.0;
+				out = (it != env.end()) ? dsp::sanitize(it->second) : 0.0;
+				break;
 			}
 			case OpType::Neg:
-				return -children[0].eval(env);
+				out = dsp::sanitize(-childVal(0));
+				break;
 			case OpType::Add:
-				return children[0].eval(env) + children[1].eval(env);
+				out = dsp::sanitize(childVal(0) + childVal(1));
+				break;
 			case OpType::Sub:
-				return children[0].eval(env) - children[1].eval(env);
+				out = dsp::sanitize(childVal(0) - childVal(1));
+				break;
 			case OpType::Mul:
-				return children[0].eval(env) * children[1].eval(env);
+				out = dsp::sanitize(childVal(0) * childVal(1));
+				break;
 			case OpType::Div:
-			{
-				const double d = children[1].eval(env);
-				return (std::abs(d) > 1e-12) ? (children[0].eval(env) / d) : 0.0;
-			}
+				out = dsp::safeDiv(childVal(0), childVal(1), 0.0);
+				break;
 			case OpType::Pow:
-			{
-				const double base = children[0].eval(env);
-				const double expVal = children[1].eval(env);
-				if (base < 0.0 && std::floor(expVal) != expVal)
-					return 0.0;
-				const double res = std::pow(base, expVal);
-				return std::isfinite(res) ? res : 0.0;
-			}
+				out = dsp::safePow(childVal(0), childVal(1), 0.0);
+				break;
 			case OpType::Sin:
-				return std::sin(children[0].eval(env));
+				out = dsp::sanitize(std::sin(childVal(0)));
+				break;
 			case OpType::Cos:
-				return std::cos(children[0].eval(env));
+				out = dsp::sanitize(std::cos(childVal(0)));
+				break;
 			case OpType::Exp:
-				return std::exp(std::clamp(children[0].eval(env), -50.0, 50.0));
+				out = dsp::sanitize(std::exp(std::clamp(childVal(0), -50.0, 50.0)));
+				break;
 			case OpType::Sqrt:
-				return std::sqrt(std::max(0.0, children[0].eval(env)));
+				out = dsp::sanitize(std::sqrt(std::max(0.0, childVal(0))));
+				break;
 			case OpType::Tanh:
-				return std::tanh(children[0].eval(env));
+				out = dsp::sanitize(std::tanh(childVal(0)));
+				break;
 			case OpType::Abs:
-				return std::abs(children[0].eval(env));
+				out = dsp::sanitize(std::abs(childVal(0)));
+				break;
 			case OpType::DbToLin:
-				return dsp::dbToLinear(children[0].eval(env));
+				out = dsp::dbToLinear(childVal(0, 0.0));
+				break;
 			case OpType::SoundSpeed:
-				return dsp::soundSpeed(children[0].eval(env));
+				out = dsp::soundSpeed(childVal(0, 20.0));
+				break;
 			case OpType::SoftClip:
-				return dsp::softClip(children[0].eval(env));
+				out = dsp::softClip(childVal(0, 0.0));
+				break;
 			case OpType::RisingEdge:
-				return dsp::risingEdge(
-					children.size() > 0 ? children[0].eval(env) : 0.0,
-					children.size() > 1 ? children[1].eval(env) : 0.0);
+				out = dsp::risingEdge(childVal(0, 0.0), childVal(1, 0.0));
+				break;
 			case OpType::Slew:
-				return dsp::slewStep(
-					children.size() > 0 ? children[0].eval(env) : 0.0,
-					children.size() > 1 ? children[1].eval(env) : 0.0,
-					children.size() > 2 ? children[2].eval(env) : 100.0,
-					children.size() > 3 ? children[3].eval(env) : (1.0 / 48000.0));
+				out = dsp::slewStep(
+					childVal(0, 0.0),
+					childVal(1, 0.0),
+					childVal(2, 100.0),
+					childVal(3, 1.0 / 48000.0));
+				break;
 			case OpType::GeomSize:
-				return dsp::geomSize(
-					children.size() > 0 ? children[0].eval(env) : 0.0,
-					children.size() > 1 ? children[1].eval(env) : 220.0,
-					children.size() > 2 ? children[2].eval(env) : 1.0,
-					children.size() > 3 ? children[3].eval(env) : 0.0,
-					children.size() > 4 ? children[4].eval(env) : 0.0);
+				out = dsp::geomSize(
+					childVal(0, 0.0),
+					childVal(1, 220.0),
+					childVal(2, 1.0),
+					childVal(3, 0.0),
+					childVal(4, 0.0));
+				break;
 			case OpType::GeomFreq:
-				return dsp::geomFreq(
-					children.size() > 0 ? children[0].eval(env) : 0.0,
-					children.size() > 1 ? children[1].eval(env) : 220.0,
-					children.size() > 2 ? children[2].eval(env) : 1.0,
-					children.size() > 3 ? children[3].eval(env) : 0.0,
-					children.size() > 4 ? children[4].eval(env) : 0.0);
+				out = dsp::geomFreq(
+					childVal(0, 0.0),
+					childVal(1, 220.0),
+					childVal(2, 1.0),
+					childVal(3, 0.0),
+					childVal(4, 0.0));
+				break;
 			case OpType::GeomShape:
-				return dsp::geomShape(
-					children.size() > 0 ? children[0].eval(env) : 0.0,
-					children.size() > 1 ? children[1].eval(env) : 1.0,
-					children.size() > 2 ? children[2].eval(env) : 0.5,
-					children.size() > 3 ? children[3].eval(env) : 0.0);
+				out = dsp::geomShape(
+					childVal(0, 0.0),
+					childVal(1, 1.0),
+					childVal(2, 0.5),
+					childVal(3, 0.0));
+				break;
 			case OpType::ModalStep:
-				return dsp::modalStep(
-					children.size() > 0 ? children[0].eval(env) : 0.0,
-					children.size() > 1 ? children[1].eval(env) : 0.0,
-					children.size() > 2 ? children[2].eval(env) : 0.0,
-					children.size() > 3 ? children[3].eval(env) : 220.0,
-					children.size() > 4 ? children[4].eval(env) : 1.0,
-					children.size() > 5 ? children[5].eval(env) : 0.01,
-					children.size() > 6 ? children[6].eval(env) : (1.0 / 48000.0));
+				out = dsp::modalStep(
+					childVal(0, 0.0),
+					childVal(1, 0.0),
+					childVal(2, 0.0),
+					childVal(3, 220.0),
+					childVal(4, 1.0),
+					childVal(5, 0.01),
+					childVal(6, 1.0 / 48000.0));
+				break;
 			case OpType::HertzForce:
-				return dsp::hertzForce(
-					children.size() > 0 ? children[0].eval(env) : 0.0,
-					children.size() > 1 ? children[1].eval(env) : 0.0,
-					children.size() > 2 ? children[2].eval(env) : 0.0,
-					children.size() > 3 ? children[3].eval(env) : 1e-6,
-					children.size() > 4 ? children[4].eval(env) : 0.01,
-					children.size() > 5 ? children[5].eval(env) : 1e6,
-					children.size() > 6 ? children[6].eval(env) : 2.0,
-					children.size() > 7 ? children[7].eval(env) : (1.0 / 48000.0));
+				out = dsp::hertzForce(
+					childVal(0, 0.0),
+					childVal(1, 0.0),
+					childVal(2, 0.0),
+					childVal(3, 1e-6),
+					childVal(4, 0.01),
+					childVal(5, 1e6),
+					childVal(6, 2.0),
+					childVal(7, 1.0 / 48000.0));
+				break;
 			case OpType::BowFriction:
-				return dsp::bowFriction(
-					children.size() > 0 ? children[0].eval(env) : 0.2,
-					children.size() > 1 ? children[1].eval(env) : 0.0,
-					children.size() > 2 ? children[2].eval(env) : 0.5,
-					children.size() > 3 ? children[3].eval(env) : 0.8,
-					children.size() > 4 ? children[4].eval(env) : 100.0);
+				out = dsp::bowFriction(
+					childVal(0, 0.2),
+					childVal(1, 0.0),
+					childVal(2, 0.5),
+					childVal(3, 0.8),
+					childVal(4, 100.0));
+				break;
 			case OpType::ModeActive:
-				return dsp::modeActive(
-					children.size() > 0 ? children[0].eval(env) : 1.0,
-					children.size() > 1 ? children[1].eval(env) : 4.0);
+				out = dsp::modeActive(
+					childVal(0, 1.0),
+					childVal(1, 4.0));
+				break;
 			case OpType::AxisScale:
-				return dsp::axisScale(
-					children.size() > 0 ? children[0].eval(env) : 0.0,
-					children.size() > 1 ? children[1].eval(env) : 1.0,
-					children.size() > 2 ? children[2].eval(env) : 1.0,
-					children.size() > 3 ? children[3].eval(env) : 1.0);
+				out = dsp::axisScale(
+					childVal(0, 0.0),
+					childVal(1, 1.0),
+					childVal(2, 1.0),
+					childVal(3, 1.0));
+				break;
 			case OpType::DeformRatio:
-				return dsp::deformRatio(
-					children.size() > 0 ? children[0].eval(env) : 1.0,
-					children.size() > 1 ? children[1].eval(env) : 1.0,
-					children.size() > 2 ? children[2].eval(env) : 2.0,
-					children.size() > 3 ? children[3].eval(env) : 1.0,
-					children.size() > 4 ? children[4].eval(env) : 0.0,
-					children.size() > 5 ? children[5].eval(env) : 0.0);
+				out = dsp::deformRatio(
+					childVal(0, 1.0),
+					childVal(1, 1.0),
+					childVal(2, 2.0),
+					childVal(3, 1.0),
+					childVal(4, 0.0),
+					childVal(5, 0.0));
+				break;
 			case OpType::DeformCoord:
-				return dsp::deformCoord(
-					children.size() > 0 ? children[0].eval(env) : 0.5,
-					children.size() > 1 ? children[1].eval(env) : 0.5,
-					children.size() > 2 ? children[2].eval(env) : 2.0,
-					children.size() > 3 ? children[3].eval(env) : 1.0,
-					children.size() > 4 ? children[4].eval(env) : 0.0);
+				out = dsp::deformCoord(
+					childVal(0, 0.5),
+					childVal(1, 0.5),
+					childVal(2, 2.0),
+					childVal(3, 1.0),
+					childVal(4, 0.0));
+				break;
 			case OpType::RoomL:
 			{
-				const double sig = children.size() > 0 ? children[0].eval(env) : 0.0;
-				const double rSize = children.size() > 1 ? children[1].eval(env) : 8.0;
-				const double absCoeff = children.size() > 2 ? children[2].eval(env) : 0.2;
-				const double dist = children.size() > 3 ? children[3].eval(env) : 2.0;
-				const double tempC = children.size() > 4 ? children[4].eval(env) : 20.0;
+				const double sig = childVal(0, 0.0);
+				const double rSize = childVal(1, 8.0);
+				const double absCoeff = childVal(2, 0.2);
+				const double dist = childVal(3, 2.0);
+				const double tempC = childVal(4, 20.0);
 				auto &unit = roomUnitState();
 				unit.stepStereo(sig, rSize, absCoeff, dist, tempC, unit.sampleRate);
-				return unit.outL;
+				out = dsp::sanitize(unit.outL);
+				break;
 			}
 			case OpType::RoomR:
-				return roomUnitState().outR;
+				out = dsp::sanitize(roomUnitState().outR);
+				break;
 			}
-			return 0.0;
+			return dsp::sanitize(out);
 		}
 	};
 
@@ -361,7 +388,7 @@ namespace grml
 					else
 						fnNode.op = OpType::Sin;
 
-					const int argCount = op.argCount;
+					const int argCount = std::max(0, op.argCount);
 					std::vector<ExprNode> args(argCount);
 					for (int k = argCount - 1; k >= 0; --k)
 					{
@@ -427,7 +454,7 @@ namespace grml
 			{
 				const auto &tok = tokens[idx];
 				if (tok.type == TokenType::Number)
-					outputStack.push(ExprNode{OpType::Value, tok.numVal, "", {}});
+					outputStack.push(ExprNode{OpType::Value, dsp::sanitize(tok.numVal), "", {}});
 				else if (tok.type == TokenType::Identifier)
 					outputStack.push(ExprNode{OpType::NodeRead, 0.0, tok.strVal, {}});
 				else if (tok.type == TokenType::Function)
@@ -606,7 +633,16 @@ namespace grml
 											   expr[i] == 'e' || expr[i] == 'E' ||
 											   ((expr[i] == '-' || expr[i] == '+') && i > start && (expr[i - 1] == 'e' || expr[i - 1] == 'E'))))
 						++i;
-					tokens.push_back({TokenType::Number, 0, std::stod(expr.substr(start, i - start)), "", 0});
+					double parsedVal = 0.0;
+					try
+					{
+						parsedVal = dsp::sanitize(std::stod(expr.substr(start, i - start)));
+					}
+					catch (...)
+					{
+						parsedVal = 0.0;
+					}
+					tokens.push_back({TokenType::Number, 0, parsedVal, "", 0});
 					expectUnary = false;
 				}
 				else if (std::isalpha(static_cast<unsigned char>(expr[i])) || expr[i] == '_')
