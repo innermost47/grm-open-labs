@@ -3,31 +3,45 @@
 #include "PluginEditor.h"
 #include "PluginProcessor.h"
 
-GrmOpenLabsPluginEditor::GrmOpenLabsPluginEditor(GrmOpenLabsAudioProcessor& p)
+#include <algorithm>
+
+GrmOpenLabsPluginEditor::GrmOpenLabsPluginEditor(GrmOpenLabsAudioProcessor &p)
 	: AudioProcessorEditor(&p),
-	processor(p),
-	theme(instrument::get_instrument_theme()),
-	customLookAndFeel(theme),
-	keyboard(p.getKeyboardState(), juce::MidiKeyboardComponent::horizontalKeyboard)
+	  processor(p),
+	  theme(instrument::get_instrument_theme()),
+	  customLookAndFeel(theme),
+	  keyboard(p.getKeyboardState(), juce::MidiKeyboardComponent::horizontalKeyboard),
+	  splitResizerBar(&splitLayout, 1, true)
 {
 	setLookAndFeel(&customLookAndFeel);
 
+	leftContainer = std::make_unique<juce::Component>();
+	addAndMakeVisible(*leftContainer);
+
 	codeEditor = std::make_unique<juce::CodeEditorComponent>(codeDocument, &tokeniser);
+	codeEditor->setFont(juce::FontOptions(juce::Font::getDefaultMonospacedFontName(), 13.5f, juce::Font::plain));
+	codeEditor->setTabSize(4, true);
 	addAndMakeVisible(*codeEditor);
 
 	controlsView = std::make_unique<GrmlControlsView>(theme);
-	controlsView->onNodeValueChanged = [this](const std::string& node, float val)
-		{
-			processor.getSolver().updateNodeValue(node, val);
-		};
+	controlsView->onNodeValueChanged = [this](const std::string &node, float val)
+	{
+		processor.getSolver().updateNodeValue(node, val);
+	};
 	addAndMakeVisible(*controlsView);
 
-	auto setupBtn = [this](juce::TextButton& btn)
-		{
-			btn.setColour(juce::TextButton::buttonColourId, theme.headerBg);
-			btn.setColour(juce::TextButton::textColourOffId, theme.headerText);
-			addAndMakeVisible(btn);
-		};
+	debuggerComponent = std::make_unique<NodeDebuggerComponent>(processor, theme);
+	addAndMakeVisible(*debuggerComponent);
+
+	applyDefaultSplitProportions();
+	addAndMakeVisible(splitResizerBar);
+
+	auto setupBtn = [this](juce::TextButton &btn)
+	{
+		btn.setColour(juce::TextButton::buttonColourId, theme.headerBg);
+		btn.setColour(juce::TextButton::textColourOffId, theme.headerText);
+		addAndMakeVisible(btn);
+	};
 
 	setupBtn(btnViewCode);
 	setupBtn(btnViewUI);
@@ -38,24 +52,35 @@ GrmOpenLabsPluginEditor::GrmOpenLabsPluginEditor(GrmOpenLabsAudioProcessor& p)
 	setupBtn(btnResetFactory);
 
 	btnResetFactory.onClick = [this]
-		{
-			processor.loadFactoryFile();
-			codeDocument.replaceAllContent(processor.getCurrentGrmlSource());
-			compileCurrentCode();
-		};
+	{
+		resetDebugger();
+		processor.loadFactoryFile();
+		codeDocument.replaceAllContent(processor.getCurrentGrmlSource());
+		compileCurrentCode();
+	};
 	btnViewCode.onClick = [this]
-		{ currentView = ViewMode::CodeOnly; resized(); };
+	{
+		currentView = ViewMode::CodeOnly;
+		resized();
+	};
 	btnViewUI.onClick = [this]
-		{ currentView = ViewMode::UIOnly; resized(); };
+	{
+		currentView = ViewMode::UIOnly;
+		resized();
+	};
 	btnViewSplit.onClick = [this]
-		{ currentView = ViewMode::Split; resized(); };
+	{
+		currentView = ViewMode::Split;
+		splitInitialized = false;
+		resized();
+	};
 
 	btnCompile.onClick = [this]
-		{ compileCurrentCode(); };
+	{ compileCurrentCode(); };
 	btnLoad.onClick = [this]
-		{ loadGrmFile(); };
+	{ loadGrmFile(); };
 	btnExport.onClick = [this]
-		{ exportGrmFile(); };
+	{ exportGrmFile(); };
 
 	statusLabel.setFont(juce::FontOptions(12.0f, juce::Font::plain));
 	statusLabel.setColour(juce::Label::textColourId, juce::Colour(0, 220, 130));
@@ -72,9 +97,6 @@ GrmOpenLabsPluginEditor::GrmOpenLabsPluginEditor(GrmOpenLabsAudioProcessor& p)
 	codeDocument.replaceAllContent(processor.getCurrentGrmlSource());
 	compileCurrentCode();
 
-	debuggerComponent = std::make_unique<NodeDebuggerComponent>(processor, theme);
-	addAndMakeVisible(*debuggerComponent);
-
 	setSize(1300, 800);
 	setResizable(true, true);
 }
@@ -82,6 +104,41 @@ GrmOpenLabsPluginEditor::GrmOpenLabsPluginEditor(GrmOpenLabsAudioProcessor& p)
 GrmOpenLabsPluginEditor::~GrmOpenLabsPluginEditor()
 {
 	setLookAndFeel(nullptr);
+}
+
+void GrmOpenLabsPluginEditor::resetDebugger()
+{
+	if (debuggerComponent != nullptr)
+	{
+		debuggerComponent->reset();
+	}
+}
+
+void GrmOpenLabsPluginEditor::wrapLongEditorLines(int maxCols)
+{
+	const int limit = std::max(40, maxCols);
+	juce::StringArray lines;
+	lines.addLines(codeDocument.getAllContent());
+
+	juce::String wrapped;
+	for (int i = 0; i < lines.size(); ++i)
+	{
+		juce::String line = lines[i];
+		while (line.length() > limit)
+		{
+			int breakAt = line.lastIndexOfChar(' ');
+			if (breakAt <= limit / 2 || breakAt > limit)
+				breakAt = limit;
+
+			wrapped << line.substring(0, breakAt).trimEnd() << "\n  ";
+			line = line.substring(breakAt).trimStart();
+		}
+		wrapped << line;
+		if (i + 1 < lines.size())
+			wrapped << "\n";
+	}
+
+	codeDocument.replaceAllContent(wrapped);
 }
 
 void GrmOpenLabsPluginEditor::compileCurrentCode()
@@ -114,14 +171,15 @@ void GrmOpenLabsPluginEditor::loadGrmFile()
 
 	auto flags = juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectFiles;
 
-	fileChooser->launchAsync(flags, [this](const juce::FileChooser& fc)
+	fileChooser->launchAsync(flags, [this](const juce::FileChooser &fc)
+							 {
+		auto file = fc.getResult();
+		if (file.existsAsFile())
 		{
-			auto file = fc.getResult();
-			if (file.existsAsFile())
-			{
-				codeDocument.replaceAllContent(file.loadFileAsString());
-				compileCurrentCode();
-			} });
+			resetDebugger();
+			codeDocument.replaceAllContent(file.loadFileAsString());
+			compileCurrentCode();
+		} });
 }
 
 void GrmOpenLabsPluginEditor::exportGrmFile()
@@ -133,26 +191,26 @@ void GrmOpenLabsPluginEditor::exportGrmFile()
 
 	auto flags = juce::FileBrowserComponent::saveMode | juce::FileBrowserComponent::warnAboutOverwriting;
 
-	fileChooser->launchAsync(flags, [this](const juce::FileChooser& fc)
+	fileChooser->launchAsync(flags, [this](const juce::FileChooser &fc)
+							 {
+		auto file = fc.getResult();
+		if (file != juce::File{})
 		{
-			auto file = fc.getResult();
-			if (file != juce::File{})
+			if (file.getFileName().equalsIgnoreCase("factory_synth.grml"))
 			{
-				if (file.getFileName().equalsIgnoreCase("factory_synth.grml"))
-				{
-					juce::AlertWindow::showMessageBoxAsync(
-						juce::AlertWindow::WarningIcon,
-						"Protected Factory File",
-						"The factory file 'factory_synth.grml' cannot be overwritten.\nPlease choose a different filename to save your model.");
-					return;
-				}
+				juce::AlertWindow::showMessageBoxAsync(
+					juce::AlertWindow::WarningIcon,
+					"Protected Factory File",
+					"The factory file 'factory_synth.grml' cannot be overwritten.\nPlease choose a different filename to save your model.");
+				return;
+			}
 
-				file.replaceWithText(codeDocument.getAllContent());
-				statusLabel.setText("Exported: " + file.getFileName(), juce::dontSendNotification);
-			} });
+			file.replaceWithText(codeDocument.getAllContent());
+			statusLabel.setText("Exported: " + file.getFileName(), juce::dontSendNotification);
+		} });
 }
 
-void GrmOpenLabsPluginEditor::paint(juce::Graphics& g)
+void GrmOpenLabsPluginEditor::paint(juce::Graphics &g)
 {
 	g.fillAll(theme.windowBg);
 
@@ -160,35 +218,51 @@ void GrmOpenLabsPluginEditor::paint(juce::Graphics& g)
 	g.setColour(theme.headerBg);
 	g.fillRect(toolbarArea);
 	g.setColour(theme.headerBorder);
-	g.drawHorizontalLine(40, 0.0f, (float)getWidth());
+	g.drawHorizontalLine(40, 0.0f, static_cast<float>(getWidth()));
+}
+
+void GrmOpenLabsPluginEditor::applyDefaultSplitProportions()
+{
+	splitLayout.setItemLayout(0, 0.15, 0.85, 0.497);
+	splitLayout.setItemLayout(1, 6.0, 6.0, 6.0);
+	splitLayout.setItemLayout(2, 0.15, 0.85, 0.497);
 }
 
 void GrmOpenLabsPluginEditor::resized()
 {
 	auto bounds = getLocalBounds();
 
-	auto kbArea = bounds.removeFromBottom(80);
-	keyboard.setBounds(kbArea);
-	keyboard.setKeyWidth((float)kbArea.getWidth() / 52.0f);
-
 	auto toolbar = bounds.removeFromTop(40);
-	int btnW = 90;
-	int pad = 5;
-	btnViewCode.setBounds(pad, 6, btnW, 28);
-	btnViewUI.setBounds(btnViewCode.getRight() + pad, 6, btnW, 28);
-	btnViewSplit.setBounds(btnViewUI.getRight() + pad, 6, btnW, 28);
+	auto kbArea = bounds.removeFromBottom(80);
 
-	btnCompile.setBounds(btnViewSplit.getRight() + 15, 6, 110, 28);
-	btnResetFactory.setBounds(btnCompile.getRight() + 5, 6, 120, 28);
-	btnLoad.setBounds(btnResetFactory.getRight() + 5, 6, 95, 28);
-	btnExport.setBounds(btnLoad.getRight() + 5, 6, 105, 28);
-	statusLabel.setBounds(btnExport.getRight() + 15, 6, 300, 28);
+	keyboard.setBounds(kbArea);
+	keyboard.setKeyWidth(static_cast<float>(kbArea.getWidth()) / 52.0f);
+
+	const int btnW = 90;
+	const int pad = 5;
+	const int btnY = toolbar.getY() + 6;
+	const int btnH = 28;
+
+	btnViewCode.setBounds(pad, btnY, btnW, btnH);
+	btnViewUI.setBounds(btnViewCode.getRight() + pad, btnY, btnW, btnH);
+	btnViewSplit.setBounds(btnViewUI.getRight() + pad, btnY, btnW, btnH);
+
+	btnCompile.setBounds(btnViewSplit.getRight() + 15, btnY, 110, btnH);
+	btnResetFactory.setBounds(btnCompile.getRight() + 5, btnY, 120, btnH);
+	btnLoad.setBounds(btnResetFactory.getRight() + 5, btnY, 95, btnH);
+	btnExport.setBounds(btnLoad.getRight() + 5, btnY, 105, btnH);
+
+	const int statusX = btnExport.getRight() + 15;
+	const int statusW = std::max(40, toolbar.getRight() - statusX - 8);
+	statusLabel.setBounds(statusX, btnY, statusW, btnH);
 
 	if (currentView == ViewMode::CodeOnly)
 	{
 		codeEditor->setVisible(true);
 		debuggerComponent->setVisible(true);
 		controlsView->setVisible(false);
+		leftContainer->setVisible(false);
+		splitResizerBar.setVisible(false);
 
 		auto codeArea = bounds.removeFromTop((bounds.getHeight() * 3) / 4);
 		codeEditor->setBounds(codeArea);
@@ -199,6 +273,9 @@ void GrmOpenLabsPluginEditor::resized()
 		codeEditor->setVisible(false);
 		debuggerComponent->setVisible(false);
 		controlsView->setVisible(true);
+		leftContainer->setVisible(false);
+		splitResizerBar.setVisible(false);
+
 		controlsView->setBounds(bounds);
 	}
 	else
@@ -206,14 +283,31 @@ void GrmOpenLabsPluginEditor::resized()
 		codeEditor->setVisible(true);
 		debuggerComponent->setVisible(true);
 		controlsView->setVisible(true);
+		leftContainer->setVisible(false);
+		splitResizerBar.setVisible(true);
 
-		int halfW = bounds.getWidth() / 2;
-		auto leftArea = bounds.removeFromLeft(halfW);
+		const int barW = 6;
+		const int minPaneW = std::min(220, std::max(80, bounds.getWidth() / 5));
+		const int maxPaneW = std::max(minPaneW, bounds.getWidth() - minPaneW - barW);
 
-		auto codeArea = leftArea.removeFromTop((leftArea.getHeight() * 3) / 4);
+		if (!splitInitialized)
+		{
+			const double halfW = std::clamp(bounds.getWidth() * 0.5, static_cast<double>(minPaneW), static_cast<double>(maxPaneW));
+			splitLayout.setItemLayout(0, static_cast<double>(minPaneW), static_cast<double>(maxPaneW), halfW);
+			splitLayout.setItemLayout(1, static_cast<double>(barW), static_cast<double>(barW), static_cast<double>(barW));
+			splitLayout.setItemLayout(2, static_cast<double>(minPaneW), static_cast<double>(maxPaneW), halfW);
+			splitInitialized = true;
+		}
+
+		juce::Component leftProxy;
+		juce::Component *comps[] = {&leftProxy, &splitResizerBar, controlsView.get()};
+		splitLayout.layOutComponents(comps, 3, bounds.getX(), bounds.getY(), bounds.getWidth(), bounds.getHeight(), false, true);
+
+		auto leftBounds = leftProxy.getBounds();
+		auto codeArea = leftBounds.removeFromTop((leftBounds.getHeight() * 3) / 4);
 		codeEditor->setBounds(codeArea);
-		debuggerComponent->setBounds(leftArea);
+		debuggerComponent->setBounds(leftBounds);
 
-		controlsView->setBounds(bounds);
+		splitResizerBar.toFront(false);
 	}
 }

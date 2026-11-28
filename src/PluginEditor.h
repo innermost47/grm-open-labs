@@ -14,28 +14,33 @@ class GrmOpenLabsAudioProcessor;
 class GrmOpenLabsPluginEditor : public juce::AudioProcessorEditor
 {
 public:
-	GrmOpenLabsPluginEditor(GrmOpenLabsAudioProcessor& p);
+	GrmOpenLabsPluginEditor(GrmOpenLabsAudioProcessor &p);
 	~GrmOpenLabsPluginEditor() override;
 
-	void paint(juce::Graphics& g) override;
+	void paint(juce::Graphics &g) override;
 	void resized() override;
+	void resetDebugger();
+	void wrapLongEditorLines(int maxCols = 96);
 
 private:
 	void compileCurrentCode();
 	void loadGrmFile();
 	void exportGrmFile();
+	void applyDefaultSplitProportions();
 
-	GrmOpenLabsAudioProcessor& processor;
+	GrmOpenLabsAudioProcessor &processor;
 	grm::Theme theme;
 	grm::CustomLookAndFeel customLookAndFeel;
 
-	juce::TextButton btnViewCode{ "CODE" };
-	juce::TextButton btnViewUI{ "CONTROLS" };
-	juce::TextButton btnViewSplit{ "SPLIT" };
-	juce::TextButton btnCompile{ "RELOAD / RUN" };
-	juce::TextButton btnLoad{ "OPEN .GRM" };
-	juce::TextButton btnExport{ "EXPORT .GRM" };
-	juce::TextButton btnResetFactory{ "RESET FACTORY" };
+	bool splitInitialized = false;
+
+	juce::TextButton btnViewCode{"CODE"};
+	juce::TextButton btnViewUI{"CONTROLS"};
+	juce::TextButton btnViewSplit{"SPLIT"};
+	juce::TextButton btnCompile{"RELOAD / RUN"};
+	juce::TextButton btnLoad{"OPEN .GRM"};
+	juce::TextButton btnExport{"EXPORT .GRM"};
+	juce::TextButton btnResetFactory{"RESET FACTORY"};
 	juce::Label statusLabel;
 
 	enum class ViewMode
@@ -57,6 +62,9 @@ private:
 	std::unique_ptr<juce::FileChooser> fileChooser;
 
 	std::unique_ptr<NodeDebuggerComponent> debuggerComponent;
+	juce::StretchableLayoutManager splitLayout;
+	juce::StretchableLayoutResizerBar splitResizerBar;
+	std::unique_ptr<juce::Component> leftContainer;
 
 	JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(GrmOpenLabsPluginEditor)
 };
