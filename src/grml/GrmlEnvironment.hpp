@@ -75,11 +75,20 @@ namespace grml
 		DbToLin,
 		SoundSpeed,
 		SoftClip,
+		RisingEdge,
+		Slew,
+		GeomSize,
+		GeomFreq,
+		GeomShape,
+		ModalStep,
+		HertzForce,
+		BowFriction,
+		DeformRatio,
+		AxisScale,
+		DeformCoord,
+		ModeActive,
 		RoomL,
-		RoomR,
-		Pluck,
-		HertzStrike,
-		BowFriction
+		RoomR
 	};
 
 	inline dsp::RoomUnit &roomUnitState() noexcept
@@ -146,6 +155,87 @@ namespace grml
 				return dsp::soundSpeed(children[0].eval(env));
 			case OpType::SoftClip:
 				return dsp::softClip(children[0].eval(env));
+			case OpType::RisingEdge:
+				return dsp::risingEdge(
+					children.size() > 0 ? children[0].eval(env) : 0.0,
+					children.size() > 1 ? children[1].eval(env) : 0.0);
+			case OpType::Slew:
+				return dsp::slewStep(
+					children.size() > 0 ? children[0].eval(env) : 0.0,
+					children.size() > 1 ? children[1].eval(env) : 0.0,
+					children.size() > 2 ? children[2].eval(env) : 100.0,
+					children.size() > 3 ? children[3].eval(env) : (1.0 / 48000.0));
+			case OpType::GeomSize:
+				return dsp::geomSize(
+					children.size() > 0 ? children[0].eval(env) : 0.0,
+					children.size() > 1 ? children[1].eval(env) : 220.0,
+					children.size() > 2 ? children[2].eval(env) : 1.0,
+					children.size() > 3 ? children[3].eval(env) : 0.0,
+					children.size() > 4 ? children[4].eval(env) : 0.0);
+			case OpType::GeomFreq:
+				return dsp::geomFreq(
+					children.size() > 0 ? children[0].eval(env) : 0.0,
+					children.size() > 1 ? children[1].eval(env) : 220.0,
+					children.size() > 2 ? children[2].eval(env) : 1.0,
+					children.size() > 3 ? children[3].eval(env) : 0.0,
+					children.size() > 4 ? children[4].eval(env) : 0.0);
+			case OpType::GeomShape:
+				return dsp::geomShape(
+					children.size() > 0 ? children[0].eval(env) : 0.0,
+					children.size() > 1 ? children[1].eval(env) : 1.0,
+					children.size() > 2 ? children[2].eval(env) : 0.5,
+					children.size() > 3 ? children[3].eval(env) : 0.0);
+			case OpType::ModalStep:
+				return dsp::modalStep(
+					children.size() > 0 ? children[0].eval(env) : 0.0,
+					children.size() > 1 ? children[1].eval(env) : 0.0,
+					children.size() > 2 ? children[2].eval(env) : 0.0,
+					children.size() > 3 ? children[3].eval(env) : 220.0,
+					children.size() > 4 ? children[4].eval(env) : 1.0,
+					children.size() > 5 ? children[5].eval(env) : 0.01,
+					children.size() > 6 ? children[6].eval(env) : (1.0 / 48000.0));
+			case OpType::HertzForce:
+				return dsp::hertzForce(
+					children.size() > 0 ? children[0].eval(env) : 0.0,
+					children.size() > 1 ? children[1].eval(env) : 0.0,
+					children.size() > 2 ? children[2].eval(env) : 0.0,
+					children.size() > 3 ? children[3].eval(env) : 1e-6,
+					children.size() > 4 ? children[4].eval(env) : 0.01,
+					children.size() > 5 ? children[5].eval(env) : 1e6,
+					children.size() > 6 ? children[6].eval(env) : 2.0,
+					children.size() > 7 ? children[7].eval(env) : (1.0 / 48000.0));
+			case OpType::BowFriction:
+				return dsp::bowFriction(
+					children.size() > 0 ? children[0].eval(env) : 0.2,
+					children.size() > 1 ? children[1].eval(env) : 0.0,
+					children.size() > 2 ? children[2].eval(env) : 0.5,
+					children.size() > 3 ? children[3].eval(env) : 0.8,
+					children.size() > 4 ? children[4].eval(env) : 100.0);
+			case OpType::ModeActive:
+				return dsp::modeActive(
+					children.size() > 0 ? children[0].eval(env) : 1.0,
+					children.size() > 1 ? children[1].eval(env) : 4.0);
+			case OpType::AxisScale:
+				return dsp::axisScale(
+					children.size() > 0 ? children[0].eval(env) : 0.0,
+					children.size() > 1 ? children[1].eval(env) : 1.0,
+					children.size() > 2 ? children[2].eval(env) : 1.0,
+					children.size() > 3 ? children[3].eval(env) : 1.0);
+			case OpType::DeformRatio:
+				return dsp::deformRatio(
+					children.size() > 0 ? children[0].eval(env) : 1.0,
+					children.size() > 1 ? children[1].eval(env) : 1.0,
+					children.size() > 2 ? children[2].eval(env) : 2.0,
+					children.size() > 3 ? children[3].eval(env) : 1.0,
+					children.size() > 4 ? children[4].eval(env) : 0.0,
+					children.size() > 5 ? children[5].eval(env) : 0.0);
+			case OpType::DeformCoord:
+				return dsp::deformCoord(
+					children.size() > 0 ? children[0].eval(env) : 0.5,
+					children.size() > 1 ? children[1].eval(env) : 0.5,
+					children.size() > 2 ? children[2].eval(env) : 2.0,
+					children.size() > 3 ? children[3].eval(env) : 1.0,
+					children.size() > 4 ? children[4].eval(env) : 0.0);
 			case OpType::RoomL:
 			{
 				const double sig = children.size() > 0 ? children[0].eval(env) : 0.0;
@@ -158,13 +248,7 @@ namespace grml
 				return unit.outL;
 			}
 			case OpType::RoomR:
-			{
 				return roomUnitState().outR;
-			}
-			case OpType::Pluck:
-			case OpType::HertzStrike:
-			case OpType::BowFriction:
-				return 0.0;
 			}
 			return 0.0;
 		}
@@ -246,16 +330,34 @@ namespace grml
 						fnNode.op = OpType::SoundSpeed;
 					else if (op.strVal == "soft_clip")
 						fnNode.op = OpType::SoftClip;
+					else if (op.strVal == "rising_edge")
+						fnNode.op = OpType::RisingEdge;
+					else if (op.strVal == "slew")
+						fnNode.op = OpType::Slew;
+					else if (op.strVal == "geom_size")
+						fnNode.op = OpType::GeomSize;
+					else if (op.strVal == "geom_freq")
+						fnNode.op = OpType::GeomFreq;
+					else if (op.strVal == "geom_shape")
+						fnNode.op = OpType::GeomShape;
+					else if (op.strVal == "modal_step")
+						fnNode.op = OpType::ModalStep;
+					else if (op.strVal == "hertz_force")
+						fnNode.op = OpType::HertzForce;
+					else if (op.strVal == "bow_friction")
+						fnNode.op = OpType::BowFriction;
+					else if (op.strVal == "mode_active")
+						fnNode.op = OpType::ModeActive;
+					else if (op.strVal == "axis_scale")
+						fnNode.op = OpType::AxisScale;
+					else if (op.strVal == "deform_coord")
+						fnNode.op = OpType::DeformCoord;
+					else if (op.strVal == "deform_ratio")
+						fnNode.op = OpType::DeformRatio;
 					else if (op.strVal == "room_l")
 						fnNode.op = OpType::RoomL;
 					else if (op.strVal == "room_r")
 						fnNode.op = OpType::RoomR;
-					else if (op.strVal == "pluck")
-						fnNode.op = OpType::Pluck;
-					else if (op.strVal == "strike")
-						fnNode.op = OpType::HertzStrike;
-					else if (op.strVal == "bow")
-						fnNode.op = OpType::BowFriction;
 					else
 						fnNode.op = OpType::Sin;
 
@@ -403,29 +505,54 @@ namespace grml
 		static bool isFunction(const std::string &name, int &argCount)
 		{
 			if (name == "sin" || name == "cos" || name == "exp" || name == "sqrt" || name == "tanh" || name == "abs" ||
-				name == "db2lin" || name == "sound_speed" || name == "soft_clip" || name == "room_r")
+				name == "db2lin" || name == "sound_speed" || name == "soft_clip")
 			{
-				argCount = (name == "room_r") ? 0 : 1;
+				argCount = 1;
 				return true;
 			}
-			if (name == "room_l")
+			if (name == "room_r")
+			{
+				argCount = 0;
+				return true;
+			}
+			if (name == "rising_edge" || name == "mode_active")
+			{
+				argCount = 2;
+				return true;
+			}
+			if (name == "geom_shape" || name == "slew")
+			{
+				argCount = 4;
+				return true;
+			}
+			if (name == "geom_size" || name == "geom_freq" || name == "bow_friction" || name == "room_l")
 			{
 				argCount = 5;
 				return true;
 			}
-			if (name == "pluck")
+			if (name == "modal_step")
 			{
-				argCount = 2;
+				argCount = 7;
 				return true;
 			}
-			if (name == "strike")
+			if (name == "hertz_force")
 			{
-				argCount = 3;
+				argCount = 8;
 				return true;
 			}
-			if (name == "bow")
+			if (name == "axis_scale")
 			{
-				argCount = 2;
+				argCount = 4;
+				return true;
+			}
+			if (name == "deform_coord")
+			{
+				argCount = 5;
+				return true;
+			}
+			if (name == "deform_ratio")
+			{
+				argCount = 6;
 				return true;
 			}
 			return false;

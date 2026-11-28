@@ -5,6 +5,7 @@ project(GrmOpenLabs VERSION 0.1.1 LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
+set(CMAKE_CXX_EXTENSIONS OFF)
 
 include(FetchContent)
 
@@ -66,15 +67,39 @@ target_include_directories(GrmOpenLabs PRIVATE
 target_link_libraries(GrmOpenLabs PRIVATE
     juce::juce_audio_utils
     juce::juce_audio_processors
-    juce::juce_gui_extra    
+    juce::juce_gui_extra
     juce::juce_gui_basics
     cppgrm
 )
 
-add_custom_command(TARGET GrmOpenLabs POST_BUILD
-    COMMAND ${CMAKE_COMMAND} -E copy_if_different
-        "${CMAKE_CURRENT_SOURCE_DIR}/factory_synth.grml"
-        "$<TARGET_FILE_DIR:GrmOpenLabs>/factory_synth.grml"
-)
-
 juce_generate_juce_header(GrmOpenLabs)
+
+set(FACTORY_GRML_SRC "${CMAKE_CURRENT_SOURCE_DIR}/factory_synth.grml")
+
+if(TARGET GrmOpenLabs_VST3)
+    add_custom_command(TARGET GrmOpenLabs_VST3 POST_BUILD
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different
+            "${FACTORY_GRML_SRC}"
+            "$<TARGET_FILE_DIR:GrmOpenLabs_VST3>/factory_synth.grml"
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different
+            "${FACTORY_GRML_SRC}"
+            "$<TARGET_FILE_DIR:GrmOpenLabs_VST3>/../../factory_synth.grml"
+        COMMENT "Copying factory_synth.grml for Release VST3 build"
+    )
+    set_property(TARGET GrmOpenLabs_VST3 APPEND PROPERTY ADDITIONAL_MAKE_CLEAN_FILES
+        "$<TARGET_FILE_DIR:GrmOpenLabs_VST3>/factory_synth.grml"
+        "$<TARGET_FILE_DIR:GrmOpenLabs_VST3>/../../factory_synth.grml"
+    )
+endif()
+
+if(TARGET GrmOpenLabs_Standalone)
+    add_custom_command(TARGET GrmOpenLabs_Standalone POST_BUILD
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different
+            "${FACTORY_GRML_SRC}"
+            "$<TARGET_FILE_DIR:GrmOpenLabs_Standalone>/factory_synth.grml"
+        COMMENT "Copying factory_synth.grml for Release Standalone build"
+    )
+    set_property(TARGET GrmOpenLabs_Standalone APPEND PROPERTY ADDITIONAL_MAKE_CLEAN_FILES
+        "$<TARGET_FILE_DIR:GrmOpenLabs_Standalone>/factory_synth.grml"
+    )
+endif()
