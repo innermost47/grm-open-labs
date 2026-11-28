@@ -1,5 +1,8 @@
 # ==============================================================================
-# GRM Physical Synth - Complete GRML patch (exact exponential decay, clean Note-Off)
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# Copyright (C) 2026 Anthony Charretier
+# ==============================================================================
+# GRM Physical Synth
 # ==============================================================================
 
 # 1. Note & excitation control
@@ -165,8 +168,8 @@ relate dryr_eq: dry_r = v_rad / (0.3 + distance * 0.6)
 relate nrevl_eq: nrev_l = rev_l * (0.999 - absorption * 0.003) + dry_l * (room / 60.0) * 0.1
 relate nrevr_eq: nrev_r = rev_r * (0.999 - absorption * 0.003) + dry_r * (room / 60.0) * 0.1
 
-relate outl_eq: out = soft_clip((dry_l + rev_l * 0.35) * lvl_lin)
-relate outr_eq: out_r = soft_clip((dry_r + rev_r * 0.35) * lvl_lin)
+relate outl_eq: out = soft_clip(room_l(v_rad, room, absorption, distance, temperature) * lvl_lin)
+relate outr_eq: out_r = soft_clip(room_r() * lvl_lin)
 
 set prev_gate = gate
 set gate_smooth = next_gate_sm

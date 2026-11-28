@@ -75,10 +75,18 @@ namespace grml
 		DbToLin,
 		SoundSpeed,
 		SoftClip,
+		RoomL,
+		RoomR,
 		Pluck,
 		HertzStrike,
 		BowFriction
 	};
+
+	inline dsp::RoomUnit &roomUnitState() noexcept
+	{
+		static dsp::RoomUnit unit;
+		return unit;
+	}
 
 	struct ExprNode
 	{
@@ -138,10 +146,24 @@ namespace grml
 				return dsp::soundSpeed(children[0].eval(env));
 			case OpType::SoftClip:
 				return dsp::softClip(children[0].eval(env));
+			case OpType::RoomL:
+			{
+				const double sig = children.size() > 0 ? children[0].eval(env) : 0.0;
+				const double rSize = children.size() > 1 ? children[1].eval(env) : 8.0;
+				const double absCoeff = children.size() > 2 ? children[2].eval(env) : 0.2;
+				const double dist = children.size() > 3 ? children[3].eval(env) : 2.0;
+				const double tempC = children.size() > 4 ? children[4].eval(env) : 20.0;
+				auto &unit = roomUnitState();
+				unit.stepStereo(sig, rSize, absCoeff, dist, tempC, unit.sampleRate);
+				return unit.outL;
+			}
+			case OpType::RoomR:
+			{
+				return roomUnitState().outR;
+			}
 			case OpType::Pluck:
 			case OpType::HertzStrike:
 			case OpType::BowFriction:
-
 				return 0.0;
 			}
 			return 0.0;
@@ -224,6 +246,10 @@ namespace grml
 						fnNode.op = OpType::SoundSpeed;
 					else if (op.strVal == "soft_clip")
 						fnNode.op = OpType::SoftClip;
+					else if (op.strVal == "room_l")
+						fnNode.op = OpType::RoomL;
+					else if (op.strVal == "room_r")
+						fnNode.op = OpType::RoomR;
 					else if (op.strVal == "pluck")
 						fnNode.op = OpType::Pluck;
 					else if (op.strVal == "strike")
@@ -377,9 +403,14 @@ namespace grml
 		static bool isFunction(const std::string &name, int &argCount)
 		{
 			if (name == "sin" || name == "cos" || name == "exp" || name == "sqrt" || name == "tanh" || name == "abs" ||
-				name == "db2lin" || name == "sound_speed" || name == "soft_clip")
+				name == "db2lin" || name == "sound_speed" || name == "soft_clip" || name == "room_r")
 			{
-				argCount = 1;
+				argCount = (name == "room_r") ? 0 : 1;
+				return true;
+			}
+			if (name == "room_l")
+			{
+				argCount = 5;
 				return true;
 			}
 			if (name == "pluck")

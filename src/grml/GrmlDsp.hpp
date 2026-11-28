@@ -2,6 +2,8 @@
 // Copyright (C) 2026 Anthony Charretier
 #pragma once
 
+#include "RoomDSP.hpp"
+
 #include <algorithm>
 #include <cmath>
 
@@ -91,4 +93,102 @@ namespace grml::dsp
         const double phi = std::sqrt(2.0 * sharpness) * dv * std::exp(-sharpness * dv * dv + 0.5);
         return normalForce * muPeak * phi;
     }
+
+    struct RoomUnit
+    {
+        grmg::RoomDSP dsp;
+        bool prepared = false;
+        double sampleRate = 48000.0;
+        double lastRoom = -1.0;
+        double lastAbsorption = -1.0;
+        double lastDistance = -1.0;
+        double lastTemperature = -999.0;
+        double lastInput = 0.0;
+        double outL = 0.0;
+        double outR = 0.0;
+        bool hasSample = false;
+
+        void ensurePrepared(double sr) noexcept
+        {
+            const double targetSr = (sr > 0.0) ? sr : 48000.0;
+            if (!prepared || std::abs(sampleRate - targetSr) > 1e-6)
+            {
+                sampleRate = targetSr;
+                dsp.prepare(sampleRate);
+                prepared = true;
+                lastRoom = -1.0;
+                hasSample = false;
+            }
+        }
+
+        void stepStereo(
+            double inputSignal,
+            double roomSize,
+            double absorption,
+            double distance,
+            double temperature,
+            double sr = 48000.0) noexcept
+        {
+            ensurePrepared(sr);
+
+            const double rSize = std::max(2.0, roomSize);
+            const double absCoeff = std::clamp(absorption, 0.01, 1.0);
+            const double dist = std::max(0.3, distance);
+            const double tempC = temperature;
+
+            if (std::abs(rSize - lastRoom) > 0.02 ||
+                std::abs(absCoeff - lastAbsorption) > 0.005 ||
+                std::abs(dist - lastDistance) > 0.02 ||
+                std::abs(tempC - lastTemperature) > 0.2)
+            {
+                lastRoom = rSize;
+                lastAbsorption = absCoeff;
+                lastDistance = dist;
+                lastTemperature = tempC;
+
+                grmg::RoomConfig cfg;
+                const double c = soundSpeed(tempC);
+                const double w = rSize;
+                const double d = 0.75 * w;
+                const double h = std::max(2.4, 0.35 * w);
+                const double volume = w * d * h;
+                const double surfaceArea = 2.0 * (w * d + w * h + d * h);
+                const double rt60 = std::max(0.05, 0.161 * volume / (surfaceArea * absCoeff));
+                const double meanFreePath = 4.0 * volume / surfaceArea;
+
+                constexpr double kSpread[grmg::RoomConfig::LINES] = {1.0, 1.31, 1.71, 2.13};
+                for (int i = 0; i < grmg::RoomConfig::LINES; ++i)
+                {
+                    cfg.line_lens[i] = std::max(17, static_cast<int>(meanFreePath / c * sampleRate * kSpread[i])) | 1;
+                    cfg.g[i] = std::pow(10.0, -3.0 * cfg.line_lens[i] / (rt60 * sampleRate));
+                }
+
+                cfg.ddelay = std::max(1, static_cast<int>(dist / c * sampleRate));
+                cfg.direct_gain = 1.0 / dist;
+                const double criticalDist = 0.057 * std::sqrt(volume / rt60);
+                const double gMean = 0.25 * (cfg.g[0] + cfg.g[1] + cfg.g[2] + cfg.g[3]);
+                cfg.wet = std::clamp(
+                    std::sqrt(std::max(1.0 - gMean * gMean, 1e-6)) / std::max(0.05, criticalDist),
+                    0.05,
+                    1.1);
+                const double cutoff = std::min(0.45 * sampleRate, 1e5 / dist);
+                cfg.air_a = std::exp(-2.0 * kPi * cutoff / sampleRate);
+
+                dsp.applyConfig(cfg);
+            }
+
+            const double cleanIn = std::isfinite(inputSignal) ? inputSignal : 0.0;
+            if (!hasSample || std::abs(cleanIn - lastInput) > 0.0 ||
+                std::abs(outL) > 1e-12 || std::abs(outR) > 1e-12)
+            {
+                double l = 0.0;
+                double r = 0.0;
+                dsp.process(cleanIn, l, r);
+                outL = std::isfinite(l) ? l : 0.0;
+                outR = std::isfinite(r) ? r : 0.0;
+                lastInput = cleanIn;
+                hasSample = true;
+            }
+        }
+    };
 } // namespace grml::dsp
