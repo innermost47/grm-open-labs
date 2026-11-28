@@ -92,13 +92,21 @@ void GrmOpenLabsAudioProcessor::processBlock(juce::AudioBuffer<float> &buffer, j
 
 		if (msg.isNoteOn())
 		{
-			activeNote = msg.getNoteNumber();
-			double semitones = (activeNote - 69) + (currentPitchBend * 2.0);
-			double pitchHz = 440.0 * std::pow(2.0, semitones / 12.0);
+			const int incomingNote = msg.getNoteNumber();
+			const double semitones = (incomingNote - 69) + (currentPitchBend * 2.0);
+			const double pitchHz = 440.0 * std::pow(2.0, semitones / 12.0);
 
+			if (activeNote >= 0 && currentSample < totalSamples)
+			{
+				engine.setInput("gate", 0.0);
+				engine.render(buffer, currentSample, 1);
+				currentSample += 1;
+			}
+
+			activeNote = incomingNote;
 			engine.setInput("gate", 1.0);
-			engine.setInput("velocity", (double)msg.getFloatVelocity());
-			engine.setInput("note", (double)activeNote);
+			engine.setInput("velocity", static_cast<double>(msg.getFloatVelocity()));
+			engine.setInput("note", static_cast<double>(activeNote));
 			engine.setInput("pitch", pitchHz);
 			engine.setInput("freq", pitchHz);
 		}
