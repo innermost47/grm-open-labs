@@ -50,6 +50,7 @@ target_sources(GrmOpenLabs PRIVATE
     src/engine/DynamicSolverThread.hpp
     src/engine/Mailbox.hpp
     src/engine/RoomDSP.hpp
+    src/engine/EngineDiagnostics.hpp
 
     src/ui/GrmlControlsView.hpp
     src/ui/NodeDebuggerComponent.hpp

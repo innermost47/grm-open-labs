@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 # Copyright (C) 2026 Anthony Charretier
 # ==============================================================================
-# GRM Physical Synth (16 Modes + 3D Axis Deformation)
+# GRM Physical Synth (16 Modes + 3D Axis Deformation) - Punchy Balanced Patch
 # ==============================================================================
 
 input pitch = 220.0             # Hz : Fundamental frequency (f0)
@@ -12,7 +12,7 @@ input velocity = 0.8            # 0..1 : Note velocity
 input density = 7850.0          # kg/m^3 : Density
 input young = 2.0e11            # Pa : Young's modulus
 input poisson = 0.30            # - : Poisson ratio
-input loss = 1.0e-4             # - : Internal loss factor (1/Q)
+input loss = 5.0e-4             # - : Internal loss factor (1/Q)
 
 input geometry = 0              # 0..5 : String, Bar, Membrane, Plate, Tube open, Tube closed
 input thickness = 0.0005        # m : Radius or thickness
@@ -30,7 +30,7 @@ input exciter = 1               # 0: Strike (Hertz), 1: Pluck (release), 2: Bow 
 input position = 0.13           # 0..1 : Excitation point
 input pickup = 0.80             # 0..1 : Pickup point
 input hammer_mass = 0.01        # kg : Hammer mass
-input hammer_k = 1.0e9          # N/m^p : Contact stiffness
+input hammer_k = 1.0e8          # N/m^p : Contact stiffness
 input hertz_p = 2.5             # - : Hertz exponent
 input strike_v = 2.0            # m/s : Strike speed
 input pluck_f = 3.0             # N : Pluck force
@@ -85,9 +85,15 @@ var q16_prev = 0.0
 
 node dt_c signed
 node pi_c signed
+node mode_norm signed
+node eff_loss signed
 node trig_pos signed
 node next_gate_sm signed
+node is_strike signed
+node is_pluck signed
 node is_bow signed
+node bow_env signed
+node bow_target signed
 node stiff_param signed
 node pos_def signed
 node pick_def signed
@@ -95,6 +101,8 @@ node active_scale signed
 node next_bow_v signed
 node string_vel signed
 node hertz_f signed
+node f_strike signed
+node f_pluck signed
 node impulse_force signed
 node bow_force_term signed
 node force_exc signed
@@ -192,10 +200,16 @@ output out_r
 
 relate dt_def: dt_c = 0.00002083333
 relate pi_def: pi_c = 3.14159265
+relate mnorm_eq: mode_norm = 1.0 / sqrt(modes + 1.0)
+relate eloss_eq: eff_loss = loss + 0.0002
 
 relate trig_eq: trig_pos = rising_edge(gate, prev_gate)
 relate gsm_eq: next_gate_sm = slew(gate_smooth, gate, 240.0, dt_c)
-relate isbow_eq: is_bow = 0.5 * (abs(exciter - 1.5) + (exciter - 1.5))
+
+# Exclusive exciter masks: 0 = Strike, 1 = Pluck, 2 = Bow
+relate mask_strike: is_strike = 1.0 - min(1.0, abs(exciter - 0.0))
+relate mask_pluck:  is_pluck  = 1.0 - min(1.0, abs(exciter - 1.0))
+relate mask_bow:    is_bow    = 1.0 - min(1.0, abs(exciter - 2.0))
 
 relate ascale_eq: active_scale = axis_scale(deform_axis, scale_x, scale_y, scale_z)
 relate pdef_eq: pos_def = deform_coord(position, pickup, deform_axis, active_scale, deform_warp)
@@ -270,50 +284,57 @@ relate p14_eq: p14 = geom_shape(geometry, 14.0, pick_def, deform_warp + 1.0)
 relate p15_eq: p15 = geom_shape(geometry, 15.0, pick_def, deform_warp + 1.0)
 relate p16_eq: p16 = geom_shape(geometry, 16.0, pick_def, deform_warp + 1.0)
 
-relate bowv_eq: next_bow_v = slew(bow_speed_cur, gate * is_bow * bow_v, 4.0, dt_c)
+# Strictly isolated exciter branches
+relate hf_eq: hertz_f = is_strike * hertz_force(trig_pos * strike_v * dt_c, trig_pos * velocity * strike_v, q1, 1.0 / (hammer_k + 1.0), hammer_mass, hammer_k, hertz_p, dt_c)
+relate fstrike_eq: f_strike = is_strike * trig_pos * velocity * (strike_v * (1.0 + hammer_mass * 90.0) + hertz_f * 0.005)
+relate fpluck_eq: f_pluck = is_pluck * trig_pos * velocity * (pluck_f * 9.0)
+relate imp_eq: impulse_force = f_strike + f_pluck
+
+relate bow_tgt_eq: bow_target = is_bow * gate * bow_v
+relate bowv_eq: next_bow_v = slew(bow_speed_cur, bow_target, 8.0, dt_c)
 relate svel_eq: string_vel = (q1 - q1_prev) / dt_c
-relate hf_eq: hertz_f = hertz_force(trig_pos * strike_v * dt_c, trig_pos * velocity * strike_v, q1, 1.0 / (hammer_k + 1.0), hammer_mass, hammer_k, hertz_p, dt_c)
-relate imp_eq: impulse_force = (trig_pos * velocity * (strike_v * (1.0 + hammer_mass * 200.0) + pluck_f * 20.0) + hertz_f * 0.01) * (1.0 - is_bow)
-relate bowf_eq: bow_force_term = gate * is_bow * velocity * bow_friction(next_bow_v, string_vel, bow_f, 0.8, 100.0)
-relate force_eq: force_exc = (impulse_force + bow_force_term) * 50.0
+relate bow_env_eq: bow_env = is_bow * gate * next_gate_sm
+relate bowf_eq: bow_force_term = bow_env * velocity * bow_friction(next_bow_v, string_vel, bow_f, 0.75, 80.0)
 
-relate nq1_eq: nq1 = modal_step(q1, q1_prev, force_exc * e1 * act1, f1, pi_c * f1 * loss + air_damp + (1.0 - next_gate_sm) * damper, 0.01, dt_c)
-relate nq2_eq: nq2 = modal_step(q2, q2_prev, (force_exc * e2 + q1 * q1 * 15000.0) * act2, f2, pi_c * f2 * loss + air_damp + (1.0 - next_gate_sm) * damper * 1.1, 0.01, dt_c)
-relate nq3_eq: nq3 = modal_step(q3, q3_prev, (force_exc * e3 + q1 * q2 * 20000.0) * act3, f3, pi_c * f3 * loss + air_damp + (1.0 - next_gate_sm) * damper * 1.2, 0.01, dt_c)
-relate nq4_eq: nq4 = modal_step(q4, q4_prev, force_exc * e4 * act4, f4, pi_c * f4 * loss + air_damp + (1.0 - next_gate_sm) * damper * 1.3, 0.01, dt_c)
-relate nq5_eq: nq5 = modal_step(q5, q5_prev, force_exc * e5 * act5, f5, pi_c * f5 * loss + air_damp + (1.0 - next_gate_sm) * damper * 1.4, 0.01, dt_c)
-relate nq6_eq: nq6 = modal_step(q6, q6_prev, force_exc * e6 * act6, f6, pi_c * f6 * loss + air_damp + (1.0 - next_gate_sm) * damper * 1.5, 0.01, dt_c)
-relate nq7_eq: nq7 = modal_step(q7, q7_prev, force_exc * e7 * act7, f7, pi_c * f7 * loss + air_damp + (1.0 - next_gate_sm) * damper * 1.6, 0.01, dt_c)
-relate nq8_eq: nq8 = modal_step(q8, q8_prev, force_exc * e8 * act8, f8, pi_c * f8 * loss + air_damp + (1.0 - next_gate_sm) * damper * 1.7, 0.01, dt_c)
-relate nq9_eq: nq9 = modal_step(q9, q9_prev, force_exc * e9 * act9, f9, pi_c * f9 * loss + air_damp + (1.0 - next_gate_sm) * damper * 1.8, 0.01, dt_c)
-relate nq10_eq: nq10 = modal_step(q10, q10_prev, force_exc * e10 * act10, f10, pi_c * f10 * loss + air_damp + (1.0 - next_gate_sm) * damper * 1.9, 0.01, dt_c)
-relate nq11_eq: nq11 = modal_step(q11, q11_prev, force_exc * e11 * act11, f11, pi_c * f11 * loss + air_damp + (1.0 - next_gate_sm) * damper * 2.0, 0.01, dt_c)
-relate nq12_eq: nq12 = modal_step(q12, q12_prev, force_exc * e12 * act12, f12, pi_c * f12 * loss + air_damp + (1.0 - next_gate_sm) * damper * 2.1, 0.01, dt_c)
-relate nq13_eq: nq13 = modal_step(q13, q13_prev, force_exc * e13 * act13, f13, pi_c * f13 * loss + air_damp + (1.0 - next_gate_sm) * damper * 2.2, 0.01, dt_c)
-relate nq14_eq: nq14 = modal_step(q14, q14_prev, force_exc * e14 * act14, f14, pi_c * f14 * loss + air_damp + (1.0 - next_gate_sm) * damper * 2.3, 0.01, dt_c)
-relate nq15_eq: nq15 = modal_step(q15, q15_prev, force_exc * e15 * act15, f15, pi_c * f15 * loss + air_damp + (1.0 - next_gate_sm) * damper * 2.4, 0.01, dt_c)
-relate nq16_eq: nq16 = modal_step(q16, q16_prev, force_exc * e16 * act16, f16, pi_c * f16 * loss + air_damp + (1.0 - next_gate_sm) * damper * 2.5, 0.01, dt_c)
+relate force_eq: force_exc = (impulse_force + bow_force_term) * 24.0
 
-rail nq1 0.5
-rail nq2 0.5
-rail nq3 0.5
-rail nq4 0.5
-rail nq5 0.5
-rail nq6 0.5
-rail nq7 0.5
-rail nq8 0.5
-rail nq9 0.5
-rail nq10 0.5
-rail nq11 0.5
-rail nq12 0.5
-rail nq13 0.5
-rail nq14 0.5
-rail nq15 0.5
-rail nq16 0.5
+relate nq1_eq: nq1 = modal_step(q1, q1_prev, force_exc * e1 * act1, f1, pi_c * f1 * eff_loss + air_damp + (1.0 - next_gate_sm) * damper, 0.01, dt_c)
+relate nq2_eq: nq2 = modal_step(q2, q2_prev, (force_exc * e2 + q1 * q1 * 1800.0) * act2, f2, pi_c * f2 * eff_loss + air_damp + (1.0 - next_gate_sm) * damper * 1.1, 0.01, dt_c)
+relate nq3_eq: nq3 = modal_step(q3, q3_prev, (force_exc * e3 + q1 * q2 * 2200.0) * act3, f3, pi_c * f3 * eff_loss + air_damp + (1.0 - next_gate_sm) * damper * 1.2, 0.01, dt_c)
+relate nq4_eq: nq4 = modal_step(q4, q4_prev, force_exc * e4 * act4, f4, pi_c * f4 * eff_loss + air_damp + (1.0 - next_gate_sm) * damper * 1.3, 0.01, dt_c)
+relate nq5_eq: nq5 = modal_step(q5, q5_prev, force_exc * e5 * act5, f5, pi_c * f5 * eff_loss + air_damp + (1.0 - next_gate_sm) * damper * 1.4, 0.01, dt_c)
+relate nq6_eq: nq6 = modal_step(q6, q6_prev, force_exc * e6 * act6, f6, pi_c * f6 * eff_loss + air_damp + (1.0 - next_gate_sm) * damper * 1.5, 0.01, dt_c)
+relate nq7_eq: nq7 = modal_step(q7, q7_prev, force_exc * e7 * act7, f7, pi_c * f7 * eff_loss + air_damp + (1.0 - next_gate_sm) * damper * 1.6, 0.01, dt_c)
+relate nq8_eq: nq8 = modal_step(q8, q8_prev, force_exc * e8 * act8, f8, pi_c * f8 * eff_loss + air_damp + (1.0 - next_gate_sm) * damper * 1.7, 0.01, dt_c)
+relate nq9_eq: nq9 = modal_step(q9, q9_prev, force_exc * e9 * act9, f9, pi_c * f9 * eff_loss + air_damp + (1.0 - next_gate_sm) * damper * 1.8, 0.01, dt_c)
+relate nq10_eq: nq10 = modal_step(q10, q10_prev, force_exc * e10 * act10, f10, pi_c * f10 * eff_loss + air_damp + (1.0 - next_gate_sm) * damper * 1.9, 0.01, dt_c)
+relate nq11_eq: nq11 = modal_step(q11, q11_prev, force_exc * e11 * act11, f11, pi_c * f11 * eff_loss + air_damp + (1.0 - next_gate_sm) * damper * 2.0, 0.01, dt_c)
+relate nq12_eq: nq12 = modal_step(q12, q12_prev, force_exc * e12 * act12, f12, pi_c * f12 * eff_loss + air_damp + (1.0 - next_gate_sm) * damper * 2.1, 0.01, dt_c)
+relate nq13_eq: nq13 = modal_step(q13, q13_prev, force_exc * e13 * act13, f13, pi_c * f13 * eff_loss + air_damp + (1.0 - next_gate_sm) * damper * 2.2, 0.01, dt_c)
+relate nq14_eq: nq14 = modal_step(q14, q14_prev, force_exc * e14 * act14, f14, pi_c * f14 * eff_loss + air_damp + (1.0 - next_gate_sm) * damper * 2.3, 0.01, dt_c)
+relate nq15_eq: nq15 = modal_step(q15, q15_prev, force_exc * e15 * act15, f15, pi_c * f15 * eff_loss + air_damp + (1.0 - next_gate_sm) * damper * 2.4, 0.01, dt_c)
+relate nq16_eq: nq16 = modal_step(q16, q16_prev, force_exc * e16 * act16, f16, pi_c * f16 * eff_loss + air_damp + (1.0 - next_gate_sm) * damper * 2.5, 0.01, dt_c)
 
-relate yp_eq: y_p_cur = p1*nq1*act1 + p2*nq2*act2 + p3*nq3*act3 + p4*nq4*act4 + p5*nq5*act5 + p6*nq6*act6 + p7*nq7*act7 + p8*nq8*act8 + p9*nq9*act9 + p10*nq10*act10 + p11*nq11*act11 + p12*nq12*act12 + p13*nq13*act13 + p14*nq14*act14 + p15*nq15*act15 + p16*nq16*act16
-relate vrad_eq: v_rad = ((y_p_cur - y_p_prev) / dt_c) * 0.01
-rail v_rad 0.7
+rail nq1 1.0
+rail nq2 1.0
+rail nq3 1.0
+rail nq4 1.0
+rail nq5 1.0
+rail nq6 1.0
+rail nq7 1.0
+rail nq8 1.0
+rail nq9 1.0
+rail nq10 1.0
+rail nq11 1.0
+rail nq12 1.0
+rail nq13 1.0
+rail nq14 1.0
+rail nq15 1.0
+rail nq16 1.0
+
+relate yp_eq: y_p_cur = (p1*nq1*act1 + p2*nq2*act2 + p3*nq3*act3 + p4*nq4*act4 + p5*nq5*act5 + p6*nq6*act6 + p7*nq7*act7 + p8*nq8*act8 + p9*nq9*act9 + p10*nq10*act10 + p11*nq11*act11 + p12*nq12*act12 + p13*nq13*act13 + p14*nq14*act14 + p15*nq15*act15 + p16*nq16*act16) * mode_norm
+relate vrad_eq: v_rad = ((y_p_cur - y_p_prev) / dt_c) * 0.008
+rail v_rad 1.5
 
 relate lvl_eq: lvl_lin = db2lin(level)
 relate outl_eq: out = room_l(v_rad, room, absorption, distance, temperature) * lvl_lin
@@ -365,36 +386,36 @@ widget w_pitch:  labeled_slider(node=pitch, label="Pitch (Hz)", lo=55.0, hi=880.
 # Modes & 3D deformation
 widget w_axis:   choice(node=deform_axis, label="Deform Axis", options=X=0|Y=1|Z=2)
 widget w_mod:    labeled_slider(node=modes, label="Modes", lo=1.0, hi=16.0, def=16.0)
-widget w_sx:     knob(node=scale_x, label="Scale X", lo=0.2, hi=4.0, def=1.0)
-widget w_sy:     knob(node=scale_y, label="Scale Y", lo=0.2, hi=4.0, def=1.0)
-widget w_sz:     knob(node=scale_z, label="Scale Z", lo=0.2, hi=4.0, def=1.0)
-widget w_warp:   knob(node=deform_warp, label="Warp / Twist", lo=-2.0, hi=2.0, def=0.0)
+widget w_sx:     knob(node=scale_x, label="Scale X", lo=0.25, hi=3.0, def=1.0)
+widget w_sy:     knob(node=scale_y, label="Scale Y", lo=0.25, hi=3.0, def=1.0)
+widget w_sz:     knob(node=scale_z, label="Scale Z", lo=0.25, hi=3.0, def=1.0)
+widget w_warp:   knob(node=deform_warp, label="Warp / Twist", lo=-1.5, hi=1.5, def=0.0)
 
 # Material & geometry
-widget w_dens:   knob(node=density, label="Density (kg/m^3)", lo=1.0, hi=20000.0, def=7850.0)
-widget w_young:  knob(node=young, label="Young's modulus (Pa)", lo=1.0e5, hi=4.0e11, def=2.0e11)
+widget w_dens:   knob(node=density, label="Density (kg/m^3)", lo=10.0, hi=20000.0, def=7850.0)
+widget w_young:  knob(node=young, label="Young's modulus (Pa)", lo=1.0e6, hi=3.0e11, def=2.0e11)
 widget w_poiss:  knob(node=poisson, label="Poisson ratio", lo=0.0, hi=0.49, def=0.30)
-widget w_loss:   knob(node=loss, label="Loss factor", lo=1.0e-5, hi=0.1, def=1.0e-4)
-widget w_thk:    labeled_slider(node=thickness, label="Thickness / radius (m)", lo=0.0001, hi=0.05, def=0.0005)
-widget w_ten:    labeled_slider(node=tension, label="Tension (N)", lo=1.0, hi=20000.0, def=70.0)
-widget w_asp:    labeled_slider(node=aspect, label="Aspect ratio", lo=0.2, hi=5.0, def=1.3)
+widget w_loss:   knob(node=loss, label="Loss factor", lo=5.0e-5, hi=0.1, def=5.0e-4)
+widget w_thk:    labeled_slider(node=thickness, label="Thickness / radius (m)", lo=0.0001, hi=0.02, def=0.0005)
+widget w_ten:    labeled_slider(node=tension, label="Tension (N)", lo=1.0, hi=5000.0, def=70.0)
+widget w_asp:    labeled_slider(node=aspect, label="Aspect ratio", lo=0.3, hi=4.0, def=1.3)
 
 # Excitation & pickup
 widget w_pos:    labeled_slider(node=position, label="Excitation point", lo=0.01, hi=0.99, def=0.13)
 widget w_pic:    labeled_slider(node=pickup, label="Pickup point", lo=0.01, hi=0.99, def=0.80)
-widget w_hmass:  knob(node=hammer_mass, label="Hammer mass (kg)", lo=0.0001, hi=1.0, def=0.01)
-widget w_hk:     knob(node=hammer_k, label="Contact stiffness (N/m^p)", lo=1.0e3, hi=1.0e12, def=1.0e9)
+widget w_hmass:  knob(node=hammer_mass, label="Hammer mass (kg)", lo=0.0005, hi=0.5, def=0.01)
+widget w_hk:     knob(node=hammer_k, label="Contact stiffness (N/m^p)", lo=1.0e3, hi=1.0e10, def=1.0e8)
 widget w_hp:     knob(node=hertz_p, label="Hertz exponent", lo=1.0, hi=3.5, def=2.5)
-widget w_vst:    knob(node=strike_v, label="Strike speed (m/s)", lo=0.1, hi=10.0, def=2.0)
-widget w_fpl:    knob(node=pluck_f, label="Pluck force (N)", lo=0.1, hi=50.0, def=3.0)
-widget w_fbo:    knob(node=bow_f, label="Bow force (N)", lo=0.01, hi=5.0, def=0.5)
-widget w_vbo:    knob(node=bow_v, label="Bow speed (m/s)", lo=0.01, hi=2.0, def=0.2)
+widget w_vst:    knob(node=strike_v, label="Strike speed (m/s)", lo=0.1, hi=8.0, def=2.0)
+widget w_fpl:    knob(node=pluck_f, label="Pluck force (N)", lo=0.1, hi=25.0, def=3.0)
+widget w_fbo:    knob(node=bow_f, label="Bow force (N)", lo=0.01, hi=3.0, def=0.5)
+widget w_vbo:    knob(node=bow_v, label="Bow speed (m/s)", lo=0.01, hi=1.5, def=0.2)
 widget w_dmp:    knob(node=damper, label="Damper (1/s)", lo=0.0, hi=200.0, def=30.0)
 
 # Air, room & output
 widget w_air:    knob(node=air_damp, label="Air damping (1/s)", lo=0.0, hi=20.0, def=1.0)
 widget w_tmp:    knob(node=temperature, label="Air temperature (degC)", lo=-20.0, hi=40.0, def=20.0)
-widget w_dst:    labeled_slider(node=distance, label="Distance (m)", lo=0.3, hi=30.0, def=2.0)
-widget w_rom:    labeled_slider(node=room, label="Room size (m)", lo=2.0, hi=60.0, def=8.0)
-widget w_abs:    knob(node=absorption, label="Wall absorption", lo=0.01, hi=1.0, def=0.2)
-widget w_lvl:    knob(node=level, label="Level (dB)", lo=-40.0, hi=20.0, def=0.0)
+widget w_dst:    labeled_slider(node=distance, label="Distance (m)", lo=0.3, hi=20.0, def=2.0)
+widget w_rom:    labeled_slider(node=room, label="Room size (m)", lo=2.0, hi=35.0, def=8.0)
+widget w_abs:    knob(node=absorption, label="Wall absorption", lo=0.02, hi=1.0, def=0.2)
+widget w_lvl:    knob(node=level, label="Level (dB)", lo=-40.0, hi=12.0, def=0.0)

@@ -3,12 +3,14 @@
 #pragma once
 
 #include <juce_audio_processors/juce_audio_processors.h>
-#include <thread>
+#include <algorithm>
 #include <atomic>
-#include <mutex>
+#include <cmath>
 #include <map>
-#include <unordered_map>
+#include <mutex>
 #include <string>
+#include <thread>
+#include <unordered_map>
 #include "grm.hpp"
 #include "Mailbox.hpp"
 #include "GrmlParser.hpp"
@@ -33,7 +35,11 @@ namespace grm
 				worker.join();
 		}
 
-		void setSampleRate(double sr) { sampleRate.store(sr); }
+		void setSampleRate(double sr)
+		{
+			const double safeSr = (std::isfinite(sr) && sr > 0.0) ? std::clamp(sr, 8000.0, 384000.0) : 48000.0;
+			sampleRate.store(safeSr);
+		}
 
 		void updateProgram(const grml::Program& prog)
 		{
@@ -44,12 +50,28 @@ namespace grm
 
 		void updateNodeValue(const std::string& nodeName, float value)
 		{
+			const float safeVal = std::isfinite(value) ? value : 0.0f;
 			std::lock_guard<std::mutex> lock(syncMutex);
-			nodeValues[nodeName] = value;
-			hasNewValues = true;
+			auto it = nodeValues.find(nodeName);
+			if (it == nodeValues.end() || std::abs(it->second - safeVal) > 1e-6f)
+			{
+				nodeValues[nodeName] = safeVal;
+				hasNewValues = true;
+			}
 		}
 
 	private:
+		static double sanitizeGuessForNode(double rawInitial, bool isLinear) noexcept
+		{
+			if (!std::isfinite(rawInitial))
+				return isLinear ? 0.0 : 1.0;
+
+			if (isLinear)
+				return rawInitial;
+
+			return (rawInitial > 0.0) ? rawInitial : 1.0;
+		}
+
 		void run()
 		{
 			grml::Program activeProgram;
@@ -78,9 +100,16 @@ namespace grm
 
 				if (needSolve && !activeProgram.nodes.empty())
 				{
-					auto* model = solveAgnostically(activeProgram, currentValues);
-					if (model)
-						mailbox.post(model);
+					try
+					{
+						auto* model = solveAgnostically(activeProgram, currentValues);
+						if (model != nullptr)
+							mailbox.post(model);
+					}
+					catch (...)
+					{
+						// Keep running safely without crashing the solver thread
+					}
 				}
 
 				std::this_thread::sleep_for(std::chrono::milliseconds(10));
@@ -93,14 +122,15 @@ namespace grm
 
 			for (const auto& pair : prog.nodes)
 			{
-				double guess = (pair.second.initialValue != 0.0) ? pair.second.initialValue : 1.0;
-				net.add_node(pair.first, guess, pair.second.isSigned, pair.second.isFixed);
+				const bool isLinear = pair.second.isSigned;
+				const double guess = sanitizeGuessForNode(pair.second.initialValue, isLinear);
+				net.add_node(pair.first, guess, isLinear, pair.second.isFixed);
 			}
 
 			std::map<std::string, grm::Measurement> measurements;
 			for (const auto& kv : vals)
 			{
-				if (prog.nodes.find(kv.first) != prog.nodes.end())
+				if (prog.nodes.find(kv.first) != prog.nodes.end() && std::isfinite(kv.second))
 				{
 					measurements[kv.first] = grm::Measurement{ static_cast<double>(kv.second), 1e-7 };
 				}
@@ -108,7 +138,9 @@ namespace grm
 
 			for (const auto& obs : prog.observations)
 			{
-				if (measurements.find(obs.first) == measurements.end() && prog.nodes.find(obs.first) != prog.nodes.end())
+				if (measurements.find(obs.first) == measurements.end() &&
+					prog.nodes.find(obs.first) != prog.nodes.end() &&
+					std::isfinite(obs.second))
 				{
 					measurements[obs.first] = grm::Measurement{ obs.second, 1e-7 };
 				}
@@ -131,17 +163,17 @@ namespace grm
 			for (const auto& pair : prog.nodes)
 			{
 				auto it = result.by_name.find(pair.first);
-				if (solveSuccess && it != result.by_name.end())
+				if (solveSuccess && it != result.by_name.end() && std::isfinite(it->second))
 				{
 					model->solvedConstants[pair.first] = it->second;
 				}
 				else
 				{
 					auto valIt = vals.find(pair.first);
-					if (valIt != vals.end())
-						model->solvedConstants[pair.first] = valIt->second;
+					if (valIt != vals.end() && std::isfinite(valIt->second))
+						model->solvedConstants[pair.first] = static_cast<double>(valIt->second);
 					else
-						model->solvedConstants[pair.first] = pair.second.initialValue;
+						model->solvedConstants[pair.first] = std::isfinite(pair.second.initialValue) ? pair.second.initialValue : 0.0;
 				}
 			}
 

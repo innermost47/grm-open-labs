@@ -4,6 +4,7 @@
 #include "PluginEditor.h"
 #include <algorithm>
 #include <cmath>
+#include <exception>
 
 namespace
 {
@@ -28,21 +29,35 @@ namespace
 GrmOpenLabsAudioProcessor::GrmOpenLabsAudioProcessor()
 	: AudioProcessor(BusesProperties().withOutput("Output", juce::AudioChannelSet::stereo(), true))
 {
-	solver = std::make_unique<grm::DynamicSolverThread>(mailbox);
-
-	loadFactoryFile();
-
-	grml::Program initialProg;
-	std::string err;
-	if (solver != nullptr && grml::Parser::parse(currentGrmlSource.toStdString(), initialProg, err))
+	try
 	{
-		solver->updateProgram(initialProg);
+		solver = std::make_unique<grm::DynamicSolverThread>(mailbox);
+
+		loadFactoryFile();
+
+		grml::Program initialProg;
+		std::string err;
+		if (solver != nullptr && grml::Parser::parse(currentGrmlSource.toStdString(), initialProg, err))
+		{
+			solver->updateProgram(initialProg);
+		}
+	}
+	catch (...)
+	{
+		engine.diagnostics.recordException(701);
 	}
 }
 
 GrmOpenLabsAudioProcessor::~GrmOpenLabsAudioProcessor()
 {
-	solver.reset();
+	try
+	{
+		solver.reset();
+	}
+	catch (...)
+	{
+		engine.diagnostics.recordException(702);
+	}
 }
 
 juce::File GrmOpenLabsAudioProcessor::findFactoryFile()
@@ -65,163 +80,201 @@ juce::File GrmOpenLabsAudioProcessor::findFactoryFile()
 
 void GrmOpenLabsAudioProcessor::loadFactoryFile()
 {
-	auto f = findFactoryFile();
-	if (f.existsAsFile())
+	try
 	{
-		currentGrmlSource = f.loadFileAsString();
+		auto f = findFactoryFile();
+		if (f.existsAsFile())
+		{
+			currentGrmlSource = f.loadFileAsString();
+		}
+		else
+		{
+			currentGrmlSource = "# ERROR: File 'factory_synth.grml' not found on disk!\n";
+		}
 	}
-	else
+	catch (...)
 	{
-		currentGrmlSource = "# ERROR: File 'factory_synth.grml' not found on disk!\n";
+		engine.diagnostics.recordException(703);
 	}
 }
 
 void GrmOpenLabsAudioProcessor::prepareToPlay(double sampleRate, int /*samplesPerBlock*/)
 {
-	const double safeSr = std::clamp(grml::dsp::sanitize(sampleRate, 48000.0), 8000.0, 384000.0);
-	if (solver != nullptr)
-		solver->setSampleRate(safeSr);
-	engine.prepare(safeSr);
+	try
+	{
+		const double safeSr = std::clamp(grml::dsp::sanitize(sampleRate, 48000.0), 8000.0, 384000.0);
+		if (solver != nullptr)
+			solver->setSampleRate(safeSr);
+		engine.prepare(safeSr);
+	}
+	catch (...)
+	{
+		engine.diagnostics.recordException(704);
+	}
 }
 
 void GrmOpenLabsAudioProcessor::releaseResources() {}
 
-void GrmOpenLabsAudioProcessor::processBlock(juce::AudioBuffer<float> &buffer, juce::MidiBuffer &midiMessages)
+void GrmOpenLabsAudioProcessor::processBlock(juce::AudioBuffer<float>& buffer, juce::MidiBuffer& midiMessages)
 {
-	juce::ScopedNoDenormals noDenormals;
-
-	const int totalSamples = buffer.getNumSamples();
-	const int numChannels = buffer.getNumChannels();
-	if (totalSamples <= 0 || numChannels <= 0)
-		return;
-
-	keyboardState.processNextMidiBuffer(midiMessages, 0, totalSamples, true);
-
-	if (auto *newModel = mailbox.take())
+	try
 	{
-		engine.updateModel(*newModel);
-	}
+		juce::ScopedNoDenormals noDenormals;
 
-	buffer.clear();
+		const int totalSamples = buffer.getNumSamples();
+		const int numChannels = buffer.getNumChannels();
+		if (totalSamples <= 0 || numChannels <= 0)
+			return;
 
-	currentPitchBend = std::clamp(grml::dsp::sanitize(currentPitchBend, 0.0, 1.0), -1.0, 1.0);
+		keyboardState.processNextMidiBuffer(midiMessages, 0, totalSamples, true);
 
-	int currentSample = 0;
-
-	for (const auto metadata : midiMessages)
-	{
-		const auto msg = metadata.getMessage();
-		const int clampedPos = std::clamp(metadata.samplePosition, 0, totalSamples);
-		const int messagePosition = std::max(currentSample, clampedPos);
-
-		if (messagePosition > currentSample)
+		if (auto* newModel = mailbox.take())
 		{
-			engine.render(buffer, currentSample, messagePosition - currentSample);
-			currentSample = messagePosition;
+			engine.updateModel(*newModel);
 		}
 
-		if (msg.isNoteOn())
-		{
-			const int incomingNote = std::clamp(msg.getNoteNumber(), 0, 127);
-			const double pitchHz = computeMidiPitchHz(incomingNote, currentPitchBend);
-			const double safeVel = std::clamp(grml::dsp::sanitize(static_cast<double>(msg.getFloatVelocity()), 0.8), 0.0, 1.0);
+		buffer.clear();
 
-			if (activeNote >= 0 && currentSample < totalSamples)
+		currentPitchBend = std::clamp(grml::dsp::sanitize(currentPitchBend, 0.0, 1.0), -1.0, 1.0);
+
+		int currentSample = 0;
+
+		for (const auto metadata : midiMessages)
+		{
+			const auto msg = metadata.getMessage();
+			const int clampedPos = std::clamp(metadata.samplePosition, 0, totalSamples);
+			const int messagePosition = std::max(currentSample, clampedPos);
+
+			if (messagePosition > currentSample)
 			{
-				engine.setInput("gate", 0.0);
-				engine.render(buffer, currentSample, 1);
-				currentSample += 1;
+				engine.render(buffer, currentSample, messagePosition - currentSample);
+				currentSample = messagePosition;
 			}
 
-			activeNote = incomingNote;
-			engine.setInput("gate", 1.0);
-			engine.setInput("velocity", safeVel);
-			engine.setInput("note", static_cast<double>(activeNote));
-			engine.setInput("pitch", pitchHz);
-			engine.setInput("freq", pitchHz);
-		}
-		else if (msg.isNoteOff())
-		{
-			if (msg.getNoteNumber() == activeNote)
+			if (msg.isNoteOn())
+			{
+				const int incomingNote = std::clamp(msg.getNoteNumber(), 0, 127);
+				const double pitchHz = computeMidiPitchHz(incomingNote, currentPitchBend);
+				const double safeVel = std::clamp(grml::dsp::sanitize(static_cast<double>(msg.getFloatVelocity()), 0.8), 0.0, 1.0);
+
+				if (activeNote >= 0 && currentSample < totalSamples)
+				{
+					engine.setInput("gate", 0.0);
+					engine.render(buffer, currentSample, 1);
+					currentSample += 1;
+				}
+
+				activeNote = incomingNote;
+				engine.diagnostics.recordNoteOn(activeNote, pitchHz, safeVel);
+				engine.setInput("gate", 1.0);
+				engine.setInput("velocity", safeVel);
+				engine.setInput("note", static_cast<double>(activeNote));
+				engine.setInput("pitch", pitchHz);
+				engine.setInput("freq", pitchHz);
+			}
+			else if (msg.isNoteOff())
+			{
+				const int offNote = std::clamp(msg.getNoteNumber(), 0, 127);
+				engine.diagnostics.recordNoteOff(offNote);
+				if (msg.getNoteNumber() == activeNote)
+				{
+					engine.setInput("gate", 0.0);
+					activeNote = -1;
+				}
+			}
+			else if (msg.isPitchWheel())
+			{
+				const double rawBend = (static_cast<double>(msg.getPitchWheelValue()) - 8192.0) / 8192.0;
+				currentPitchBend = std::clamp(grml::dsp::sanitize(rawBend, 0.0, 1.0), -1.0, 1.0);
+				engine.setInput("pitchbend", currentPitchBend);
+
+				if (activeNote >= 0)
+				{
+					const double pitchHz = computeMidiPitchHz(activeNote, currentPitchBend);
+					engine.setInput("pitch", pitchHz);
+					engine.setInput("freq", pitchHz);
+				}
+			}
+			else if (msg.isController() && msg.getControllerNumber() == 1)
+			{
+				const double modVal = std::clamp(grml::dsp::sanitize(static_cast<double>(msg.getControllerValue()) / 127.0, 0.0, 1.0), 0.0, 1.0);
+				engine.setInput("modwheel", modVal);
+			}
+			else if (msg.isAllNotesOff() || msg.isAllSoundOff())
 			{
 				engine.setInput("gate", 0.0);
 				activeNote = -1;
 			}
 		}
-		else if (msg.isPitchWheel())
-		{
-			const double rawBend = (static_cast<double>(msg.getPitchWheelValue()) - 8192.0) / 8192.0;
-			currentPitchBend = std::clamp(grml::dsp::sanitize(rawBend, 0.0, 1.0), -1.0, 1.0);
-			engine.setInput("pitchbend", currentPitchBend);
 
-			if (activeNote >= 0)
+		if (currentSample < totalSamples)
+		{
+			engine.render(buffer, currentSample, totalSamples - currentSample);
+		}
+
+		for (int ch = 0; ch < numChannels; ++ch)
+		{
+			float* channelData = buffer.getWritePointer(ch);
+			if (channelData == nullptr)
+				continue;
+
+			for (int i = 0; i < totalSamples; ++i)
 			{
-				const double pitchHz = computeMidiPitchHz(activeNote, currentPitchBend);
-				engine.setInput("pitch", pitchHz);
-				engine.setInput("freq", pitchHz);
+				channelData[i] = sanitizeAudioSample(channelData[i]);
 			}
 		}
-		else if (msg.isController() && msg.getControllerNumber() == 1)
-		{
-			const double modVal = std::clamp(grml::dsp::sanitize(static_cast<double>(msg.getControllerValue()) / 127.0, 0.0, 1.0), 0.0, 1.0);
-			engine.setInput("modwheel", modVal);
-		}
-		else if (msg.isAllNotesOff() || msg.isAllSoundOff())
-		{
-			engine.setInput("gate", 0.0);
-			activeNote = -1;
-		}
 	}
-
-	if (currentSample < totalSamples)
+	catch (...)
 	{
-		engine.render(buffer, currentSample, totalSamples - currentSample);
-	}
-
-	for (int ch = 0; ch < numChannels; ++ch)
-	{
-		float *channelData = buffer.getWritePointer(ch);
-		if (channelData == nullptr)
-			continue;
-
-		for (int i = 0; i < totalSamples; ++i)
-		{
-			channelData[i] = sanitizeAudioSample(channelData[i]);
-		}
+		engine.diagnostics.recordException(705);
 	}
 }
 
-juce::AudioProcessorEditor *GrmOpenLabsAudioProcessor::createEditor()
+juce::AudioProcessorEditor* GrmOpenLabsAudioProcessor::createEditor()
 {
 	return new GrmOpenLabsPluginEditor(*this);
 }
 
-void GrmOpenLabsAudioProcessor::getStateInformation(juce::MemoryBlock &destData)
+void GrmOpenLabsAudioProcessor::getStateInformation(juce::MemoryBlock& destData)
 {
-	juce::XmlElement xml("GrmOpenLabs");
-	xml.setAttribute("grmlCode", currentGrmlSource);
-	copyXmlToBinary(xml, destData);
-}
-
-void GrmOpenLabsAudioProcessor::setStateInformation(const void *data, int sizeInBytes)
-{
-	if (data == nullptr || sizeInBytes <= 0)
-		return;
-
-	auto xml = getXmlFromBinary(data, sizeInBytes);
-	if (xml != nullptr && xml->hasTagName("GrmOpenLabs"))
+	try
 	{
-		currentGrmlSource = xml->getStringAttribute("grmlCode", currentGrmlSource);
-		grml::Program prog;
-		std::string err;
-		if (solver != nullptr && grml::Parser::parse(currentGrmlSource.toStdString(), prog, err))
-		{
-			solver->updateProgram(prog);
-		}
+		juce::XmlElement xml("GrmOpenLabs");
+		xml.setAttribute("grmlCode", currentGrmlSource);
+		copyXmlToBinary(xml, destData);
+	}
+	catch (...)
+	{
+		engine.diagnostics.recordException(706);
 	}
 }
 
-juce::AudioProcessor *JUCE_CALLTYPE createPluginFilter()
+void GrmOpenLabsAudioProcessor::setStateInformation(const void* data, int sizeInBytes)
+{
+	try
+	{
+		if (data == nullptr || sizeInBytes <= 0)
+			return;
+
+		auto xml = getXmlFromBinary(data, sizeInBytes);
+		if (xml != nullptr && xml->hasTagName("GrmOpenLabs"))
+		{
+			currentGrmlSource = xml->getStringAttribute("grmlCode", currentGrmlSource);
+			grml::Program prog;
+			std::string err;
+			if (solver != nullptr && grml::Parser::parse(currentGrmlSource.toStdString(), prog, err))
+			{
+				solver->updateProgram(prog);
+			}
+		}
+	}
+	catch (...)
+	{
+		engine.diagnostics.recordException(707);
+	}
+}
+
+juce::AudioProcessor* JUCE_CALLTYPE createPluginFilter()
 {
 	return new GrmOpenLabsAudioProcessor();
 }
