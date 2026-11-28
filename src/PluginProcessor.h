@@ -48,7 +48,12 @@ public:
 		return engine.getTelemetry(dest);
 	}
 
+	void setKnobValue(const juce::String& paramName, double value);
+	double getKnobValue(const juce::String& paramName, double fallbackValue = 0.0) const;
+
 private:
+	mutable std::mutex knobMutex;
+	std::map<std::string, double> knobValues;
 	grmg::Mailbox<grm::DynamicGraphModel> mailbox;
 	std::unique_ptr<grm::DynamicSolverThread> solver;
 	grm::AgnosticEngine engine;
@@ -58,6 +63,8 @@ private:
 
 	int activeNote = -1;
 	double currentPitchBend = 0.0;
+
+	std::shared_ptr<std::atomic<bool>> aliveFlag = std::make_shared<std::atomic<bool>>(true);
 
 	JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(GrmOpenLabsAudioProcessor)
 };

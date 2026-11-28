@@ -53,6 +53,8 @@ GrmOpenLabsAudioProcessor::~GrmOpenLabsAudioProcessor()
 	try
 	{
 		solver.reset();
+		if (aliveFlag)
+			aliveFlag->store(false, std::memory_order_release);
 	}
 	catch (...)
 	{
@@ -235,12 +237,65 @@ juce::AudioProcessorEditor* GrmOpenLabsAudioProcessor::createEditor()
 	return new GrmOpenLabsPluginEditor(*this);
 }
 
+void GrmOpenLabsAudioProcessor::setKnobValue(const juce::String& paramName, double value)
+{
+	const std::string key = paramName.toStdString();
+	if (key.empty())
+		return;
+
+	const double safeVal = std::clamp(grml::dsp::sanitize(value, 0.0, 1e7), -1e7, 1e7);
+
+	{
+		std::lock_guard<std::mutex> lock(knobMutex);
+		knobValues[key] = safeVal;
+	}
+
+	std::weak_ptr<std::atomic<bool>> weakAlive = aliveFlag;
+	juce::MessageManager::callAsync([this, weakAlive, key, safeVal]()
+		{
+			const auto guard = weakAlive.lock();
+			if (!guard || !guard->load(std::memory_order_acquire))
+				return;
+
+			engine.setInput(key, safeVal);
+			if (solver != nullptr)
+				solver->updateNodeValue(key, static_cast<float>(safeVal));
+		});
+}
+
+double GrmOpenLabsAudioProcessor::getKnobValue(const juce::String& paramName, double fallbackValue) const
+{
+	const std::string key = paramName.toStdString();
+	const double safeFallback = grml::dsp::sanitize(fallbackValue, 0.0, 1e7);
+	if (key.empty())
+		return safeFallback;
+
+	std::lock_guard<std::mutex> lock(knobMutex);
+	const auto it = knobValues.find(key);
+	if (it != knobValues.end() && std::isfinite(it->second))
+		return it->second;
+
+	return safeFallback;
+}
+
 void GrmOpenLabsAudioProcessor::getStateInformation(juce::MemoryBlock& destData)
 {
 	try
 	{
 		juce::XmlElement xml("GrmOpenLabs");
 		xml.setAttribute("grmlCode", currentGrmlSource);
+
+		auto* knobsXml = xml.createNewChildElement("KnobValues");
+		{
+			std::lock_guard<std::mutex> lock(knobMutex);
+			for (const auto& entry : knobValues)
+			{
+				auto* paramEl = knobsXml->createNewChildElement("Param");
+				paramEl->setAttribute("name", juce::String(entry.first));
+				paramEl->setAttribute("value", entry.second);
+			}
+		}
+
 		copyXmlToBinary(xml, destData);
 	}
 	catch (...)
@@ -260,11 +315,23 @@ void GrmOpenLabsAudioProcessor::setStateInformation(const void* data, int sizeIn
 		if (xml != nullptr && xml->hasTagName("GrmOpenLabs"))
 		{
 			currentGrmlSource = xml->getStringAttribute("grmlCode", currentGrmlSource);
+
 			grml::Program prog;
 			std::string err;
 			if (solver != nullptr && grml::Parser::parse(currentGrmlSource.toStdString(), prog, err))
 			{
 				solver->updateProgram(prog);
+			}
+
+			if (auto* knobsXml = xml->getChildByName("KnobValues"))
+			{
+				for (auto* paramEl : knobsXml->getChildWithTagNameIterator("Param"))
+				{
+					const juce::String name = paramEl->getStringAttribute("name");
+					const double val = paramEl->getDoubleAttribute("value", 0.0);
+					if (name.isNotEmpty())
+						setKnobValue(name, val);
+				}
 			}
 		}
 	}

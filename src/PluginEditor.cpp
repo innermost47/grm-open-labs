@@ -5,13 +5,13 @@
 
 #include <algorithm>
 
-GrmOpenLabsPluginEditor::GrmOpenLabsPluginEditor(GrmOpenLabsAudioProcessor &p)
+GrmOpenLabsPluginEditor::GrmOpenLabsPluginEditor(GrmOpenLabsAudioProcessor& p)
 	: AudioProcessorEditor(&p),
-	  processor(p),
-	  theme(instrument::get_instrument_theme()),
-	  customLookAndFeel(theme),
-	  keyboard(p.getKeyboardState(), juce::MidiKeyboardComponent::horizontalKeyboard),
-	  splitResizerBar(&splitLayout, 1, true)
+	processor(p),
+	theme(instrument::get_instrument_theme()),
+	customLookAndFeel(theme),
+	keyboard(p.getKeyboardState(), juce::MidiKeyboardComponent::horizontalKeyboard),
+	splitResizerBar(&splitLayout, 1, true)
 {
 	setLookAndFeel(&customLookAndFeel);
 
@@ -24,10 +24,19 @@ GrmOpenLabsPluginEditor::GrmOpenLabsPluginEditor(GrmOpenLabsAudioProcessor &p)
 	addAndMakeVisible(*codeEditor);
 
 	controlsView = std::make_unique<GrmlControlsView>(theme);
-	controlsView->onNodeValueChanged = [this](const std::string &node, float val)
+	if (controlsView != nullptr)
 	{
-		processor.getSolver().updateNodeValue(node, val);
-	};
+		controlsView->getInitialNodeValue = [this](const std::string& nodeName, float defaultVal) -> float
+			{
+				return static_cast<float>(processor.getKnobValue(juce::String(nodeName), static_cast<double>(defaultVal)));
+			};
+
+		controlsView->onNodeValueChanged = [this](const std::string& nodeName, float value)
+			{
+				processor.setKnobValue(juce::String(nodeName), static_cast<double>(value));
+				processor.getSolver().updateNodeValue(nodeName, value);
+			};
+	}
 	addAndMakeVisible(*controlsView);
 
 	debuggerComponent = std::make_unique<NodeDebuggerComponent>(processor, theme);
@@ -36,12 +45,12 @@ GrmOpenLabsPluginEditor::GrmOpenLabsPluginEditor(GrmOpenLabsAudioProcessor &p)
 	applyDefaultSplitProportions();
 	addAndMakeVisible(splitResizerBar);
 
-	auto setupBtn = [this](juce::TextButton &btn)
-	{
-		btn.setColour(juce::TextButton::buttonColourId, theme.headerBg);
-		btn.setColour(juce::TextButton::textColourOffId, theme.headerText);
-		addAndMakeVisible(btn);
-	};
+	auto setupBtn = [this](juce::TextButton& btn)
+		{
+			btn.setColour(juce::TextButton::buttonColourId, theme.headerBg);
+			btn.setColour(juce::TextButton::textColourOffId, theme.headerText);
+			addAndMakeVisible(btn);
+		};
 
 	setupBtn(btnViewCode);
 	setupBtn(btnViewUI);
@@ -52,35 +61,35 @@ GrmOpenLabsPluginEditor::GrmOpenLabsPluginEditor(GrmOpenLabsAudioProcessor &p)
 	setupBtn(btnResetFactory);
 
 	btnResetFactory.onClick = [this]
-	{
-		resetDebugger();
-		processor.loadFactoryFile();
-		codeDocument.replaceAllContent(processor.getCurrentGrmlSource());
-		compileCurrentCode();
-	};
+		{
+			resetDebugger();
+			processor.loadFactoryFile();
+			codeDocument.replaceAllContent(processor.getCurrentGrmlSource());
+			compileCurrentCode();
+		};
 	btnViewCode.onClick = [this]
-	{
-		currentView = ViewMode::CodeOnly;
-		resized();
-	};
+		{
+			currentView = ViewMode::CodeOnly;
+			resized();
+		};
 	btnViewUI.onClick = [this]
-	{
-		currentView = ViewMode::UIOnly;
-		resized();
-	};
+		{
+			currentView = ViewMode::UIOnly;
+			resized();
+		};
 	btnViewSplit.onClick = [this]
-	{
-		currentView = ViewMode::Split;
-		splitInitialized = false;
-		resized();
-	};
+		{
+			currentView = ViewMode::Split;
+			splitInitialized = false;
+			resized();
+		};
 
 	btnCompile.onClick = [this]
-	{ compileCurrentCode(); };
+		{ compileCurrentCode(); };
 	btnLoad.onClick = [this]
-	{ loadGrmFile(); };
+		{ loadGrmFile(); };
 	btnExport.onClick = [this]
-	{ exportGrmFile(); };
+		{ exportGrmFile(); };
 
 	statusLabel.setFont(juce::FontOptions(12.0f, juce::Font::plain));
 	statusLabel.setColour(juce::Label::textColourId, juce::Colour(0, 220, 130));
@@ -171,15 +180,15 @@ void GrmOpenLabsPluginEditor::loadGrmFile()
 
 	auto flags = juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectFiles;
 
-	fileChooser->launchAsync(flags, [this](const juce::FileChooser &fc)
-							 {
-		auto file = fc.getResult();
-		if (file.existsAsFile())
+	fileChooser->launchAsync(flags, [this](const juce::FileChooser& fc)
 		{
-			resetDebugger();
-			codeDocument.replaceAllContent(file.loadFileAsString());
-			compileCurrentCode();
-		} });
+			auto file = fc.getResult();
+			if (file.existsAsFile())
+			{
+				resetDebugger();
+				codeDocument.replaceAllContent(file.loadFileAsString());
+				compileCurrentCode();
+			} });
 }
 
 void GrmOpenLabsPluginEditor::exportGrmFile()
@@ -191,26 +200,26 @@ void GrmOpenLabsPluginEditor::exportGrmFile()
 
 	auto flags = juce::FileBrowserComponent::saveMode | juce::FileBrowserComponent::warnAboutOverwriting;
 
-	fileChooser->launchAsync(flags, [this](const juce::FileChooser &fc)
-							 {
-		auto file = fc.getResult();
-		if (file != juce::File{})
+	fileChooser->launchAsync(flags, [this](const juce::FileChooser& fc)
 		{
-			if (file.getFileName().equalsIgnoreCase("factory_synth.grml"))
+			auto file = fc.getResult();
+			if (file != juce::File{})
 			{
-				juce::AlertWindow::showMessageBoxAsync(
-					juce::AlertWindow::WarningIcon,
-					"Protected Factory File",
-					"The factory file 'factory_synth.grml' cannot be overwritten.\nPlease choose a different filename to save your model.");
-				return;
-			}
+				if (file.getFileName().equalsIgnoreCase("factory_synth.grml"))
+				{
+					juce::AlertWindow::showMessageBoxAsync(
+						juce::AlertWindow::WarningIcon,
+						"Protected Factory File",
+						"The factory file 'factory_synth.grml' cannot be overwritten.\nPlease choose a different filename to save your model.");
+					return;
+				}
 
-			file.replaceWithText(codeDocument.getAllContent());
-			statusLabel.setText("Exported: " + file.getFileName(), juce::dontSendNotification);
-		} });
+				file.replaceWithText(codeDocument.getAllContent());
+				statusLabel.setText("Exported: " + file.getFileName(), juce::dontSendNotification);
+			} });
 }
 
-void GrmOpenLabsPluginEditor::paint(juce::Graphics &g)
+void GrmOpenLabsPluginEditor::paint(juce::Graphics& g)
 {
 	g.fillAll(theme.windowBg);
 
@@ -300,7 +309,7 @@ void GrmOpenLabsPluginEditor::resized()
 		}
 
 		juce::Component leftProxy;
-		juce::Component *comps[] = {&leftProxy, &splitResizerBar, controlsView.get()};
+		juce::Component* comps[] = { &leftProxy, &splitResizerBar, controlsView.get() };
 		splitLayout.layOutComponents(comps, 3, bounds.getX(), bounds.getY(), bounds.getWidth(), bounds.getHeight(), false, true);
 
 		auto leftBounds = leftProxy.getBounds();

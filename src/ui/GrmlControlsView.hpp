@@ -15,9 +15,10 @@
 class GrmlControlsView : public juce::Component
 {
 public:
-	std::function<void(const std::string &, float)> onNodeValueChanged;
+	std::function<void(const std::string&, float)> onNodeValueChanged;
+	std::function<float(const std::string&, float)> getInitialNodeValue;
 
-	explicit GrmlControlsView(grm::Theme &t) : theme(t)
+	explicit GrmlControlsView(grm::Theme& t) : theme(t)
 	{
 		viewport.setViewedComponent(&container, false);
 		viewport.setScrollBarsShown(true, false, true, false);
@@ -25,14 +26,16 @@ public:
 		addAndMakeVisible(viewport);
 	}
 
-	void buildWidgets(const grml::Program &prog)
+	void buildWidgets(const grml::Program& prog)
 	{
 		container.removeAllChildren();
 		compactCards.clear();
 		fullWidthRows.clear();
 
-		for (const auto &w : prog.widgets)
+		for (const auto& w : prog.widgets)
 		{
+			const float startVal = resolveStartValue(w.targetNode, w.defaultValue);
+
 			if (w.type == grml::WidgetType::Knob || w.type == grml::WidgetType::Toggle)
 			{
 				auto card = std::make_unique<CompactCard>();
@@ -52,14 +55,14 @@ public:
 						juce::Slider::TextBoxBelow);
 
 					configureRange(*slider, w);
-					slider->setValue(w.defaultValue, juce::dontSendNotification);
+					slider->setValue(static_cast<double>(startVal), juce::dontSendNotification);
 					slider->setTextBoxStyle(juce::Slider::TextBoxBelow, false, 78, 17);
 
 					slider->onValueChange = [this, node = w.targetNode, s = slider.get()]
-					{
-						if (onNodeValueChanged)
-							onNodeValueChanged(node, static_cast<float>(s->getValue()));
-					};
+						{
+							if (onNodeValueChanged)
+								onNodeValueChanged(node, static_cast<float>(s->getValue()));
+						};
 
 					card->addAndMakeVisible(*slider);
 					card->comp = std::move(slider);
@@ -67,19 +70,19 @@ public:
 				else
 				{
 					auto toggle = std::make_unique<juce::ToggleButton>();
-					toggle->setToggleState(w.defaultValue > 0.5f, juce::dontSendNotification);
+					toggle->setToggleState(startVal > 0.5f, juce::dontSendNotification);
 					toggle->onClick = [this, node = w.targetNode, btn = toggle.get()]
-					{
-						if (onNodeValueChanged)
-							onNodeValueChanged(node, btn->getToggleState() ? 1.0f : 0.0f);
-					};
+						{
+							if (onNodeValueChanged)
+								onNodeValueChanged(node, btn->getToggleState() ? 1.0f : 0.0f);
+						};
 
 					card->addAndMakeVisible(*toggle);
 					card->comp = std::move(toggle);
 				}
 
 				if (onNodeValueChanged)
-					onNodeValueChanged(w.targetNode, w.defaultValue);
+					onNodeValueChanged(w.targetNode, startVal);
 
 				container.addAndMakeVisible(*card);
 				compactCards.push_back(std::move(card));
@@ -108,17 +111,17 @@ public:
 					}
 
 					const int defaultIdx = std::clamp(
-						static_cast<int>(std::lround(w.defaultValue)) + 1,
+						static_cast<int>(std::lround(startVal)) + 1,
 						1,
 						std::max(1, combo->getNumItems()));
 					if (combo->getNumItems() > 0)
 						combo->setSelectedId(defaultIdx, juce::dontSendNotification);
 
 					combo->onChange = [this, node = w.targetNode, c = combo.get()]
-					{
-						if (onNodeValueChanged)
-							onNodeValueChanged(node, static_cast<float>(c->getSelectedId() - 1));
-					};
+						{
+							if (onNodeValueChanged)
+								onNodeValueChanged(node, static_cast<float>(c->getSelectedId() - 1));
+						};
 
 					row->addAndMakeVisible(*combo);
 					row->comp = std::move(combo);
@@ -130,21 +133,21 @@ public:
 						juce::Slider::TextBoxRight);
 
 					configureRange(*slider, w);
-					slider->setValue(w.defaultValue, juce::dontSendNotification);
+					slider->setValue(static_cast<double>(startVal), juce::dontSendNotification);
 					slider->setTextBoxStyle(juce::Slider::TextBoxRight, false, 84, 20);
 
 					slider->onValueChange = [this, node = w.targetNode, s = slider.get()]
-					{
-						if (onNodeValueChanged)
-							onNodeValueChanged(node, static_cast<float>(s->getValue()));
-					};
+						{
+							if (onNodeValueChanged)
+								onNodeValueChanged(node, static_cast<float>(s->getValue()));
+						};
 
 					row->addAndMakeVisible(*slider);
 					row->comp = std::move(slider);
 				}
 
 				if (onNodeValueChanged)
-					onNodeValueChanged(w.targetNode, w.defaultValue);
+					onNodeValueChanged(w.targetNode, startVal);
 
 				container.addAndMakeVisible(*row);
 				fullWidthRows.push_back(std::move(row));
@@ -169,7 +172,7 @@ public:
 
 		if (!fullWidthRows.empty())
 		{
-			for (auto &row : fullWidthRows)
+			for (auto& row : fullWidthRows)
 			{
 				const int rowH = (row->type == grml::WidgetType::Choice) ? 50 : 42;
 				row->setBounds(kLeftPad, y, contentW, rowH);
@@ -189,7 +192,7 @@ public:
 			knobFlex.justifyContent = juce::FlexBox::JustifyContent::flexStart;
 			knobFlex.alignContent = juce::FlexBox::AlignContent::flexStart;
 
-			for (auto &card : compactCards)
+			for (auto& card : compactCards)
 			{
 				juce::FlexItem flexItem(*card);
 				flexItem.minWidth = kCardW;
@@ -210,7 +213,7 @@ public:
 				static_cast<float>(contentW),
 				static_cast<float>(flexHeight)));
 
-			for (auto &card : compactCards)
+			for (auto& card : compactCards)
 				card->layoutChildren();
 
 			y += flexHeight + 12;
@@ -254,7 +257,18 @@ private:
 		}
 	};
 
-	static void configureRange(juce::Slider &slider, const grml::WidgetBinding &w)
+	float resolveStartValue(const std::string& nodeName, float defaultVal) const
+	{
+		if (getInitialNodeValue)
+		{
+			const float candidate = getInitialNodeValue(nodeName, defaultVal);
+			if (std::isfinite(candidate))
+				return candidate;
+		}
+		return std::isfinite(defaultVal) ? defaultVal : 0.0f;
+	}
+
+	static void configureRange(juce::Slider& slider, const grml::WidgetBinding& w)
 	{
 		const double lo = static_cast<double>(w.min);
 		const double hi = static_cast<double>(w.max);
@@ -264,7 +278,7 @@ private:
 			slider.setSkewFactorFromMidPoint(std::sqrt(lo * hi));
 	}
 
-	grm::Theme &theme;
+	grm::Theme& theme;
 	juce::Viewport viewport;
 	juce::Component container;
 	std::vector<std::unique_ptr<CompactCard>> compactCards;
