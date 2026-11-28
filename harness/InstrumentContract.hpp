@@ -5,6 +5,7 @@
 #include <vector>
 #include <unordered_map>
 #include <cmath>
+#include "RoomDSP.hpp"
 
 namespace grm
 {

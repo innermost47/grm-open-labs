@@ -1,3 +1,5 @@
+// SPDX - License - Identifier : AGPL - 3.0 - or -later
+// Copyright(C) 2026 Anthony Charretier
 #pragma once
 #include <cmath>
 #include "grm.hpp"
@@ -102,9 +104,9 @@ namespace instrument
         double V = W * D * H, S = 2.0 * (W * D + W * H + D * H);
         double rt60 = 0.161 * V / (S * rAbs);
         double mean_free_path = 4.0 * V / S;
-        static const double SPREAD[RoomConfig::LINES] = {1.0, 1.31, 1.71, 2.13};
+        static const double SPREAD[grmg::RoomConfig::LINES] = {1.0, 1.31, 1.71, 2.13};
 
-        for (int i = 0; i < RoomConfig::LINES; ++i)
+        for (int i = 0; i < grmg::RoomConfig::LINES; ++i)
         {
             int len = std::max(17, (int)(mean_free_path / c * sampleRate * SPREAD[i])) | 1;
             outModel.room.line_lens[i] = len;

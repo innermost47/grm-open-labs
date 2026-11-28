@@ -10,7 +10,6 @@ Free software under the AGPL-3.0.
 
 [![Watch the GRM Open Labs demo on YouTube](https://img.youtube.com/vi/HEzpGXRavG8/maxresdefault.jpg)](https://www.youtube.com/watch?v=HEzpGXRavG8)  
 
----
 
 ## The GRM Family
 
@@ -29,7 +28,7 @@ Free software under the AGPL-3.0.
 - **Multi-Column Modular Rack UI**: Automatically arranges parameters into 6 dedicated visual columns (`EXCITER`, `MODULE 1` to `MODULE 4`, and `COUPLING & ROOM`) inside a clean 1380×780 window.
 - **Full-Width 88-Key Piano**: Built-in responsive MIDI keyboard spanning the entire width (A0 to C8), playable with mouse drag or external MIDI hardware.
 - **Customizable Theming System**: Drop an optional `custom_theme.hpp` into any instrument folder to instantly reskin the plugin with your own color palette and sleek minimalist vector rotary knobs.
-- **Crack-Free & Audio-Safe Acoustics**: Stabilized Sabine 4-line Feedback Delay Network (FDN) room reverberation with sub-bass DC blocking, orthogonal injection, and a smooth envelope-follower AGC limiter.
+- **Shared Room & Space Acoustics (`RoomDSP.hpp`)**: A fully operational, crack-free Sabine 4-line Feedback Delay Network (FDN) room reverberation module built into the harness core. Easily shared and configured by any custom instrument to place physical models inside realistic virtual spaces.
 - **100% Framework Agnosticism**: The JUCE layer (`harness/`) remains completely generic. Instruments are swapped via a single CMake argument (`-DINSTRUMENT_DIR=...`).
 
 ---
@@ -111,6 +110,7 @@ grm-open-labs/
 ├── harness/                      # The fixed generic plugin engine (never touched)
 │   ├── InstrumentContract.hpp    # Universal types: ParamDef, Settings, Mode
 │   ├── Theme.hpp                 # Sleek vector LookAndFeel + theme loader
+│   ├── RoomDSP.hpp               # Shared Sabine FDN room reverberation module
 │   ├── Mailbox.hpp               # Lock-free SPSC pointer swap
 │   ├── SolverThread.hpp          # Background parameter watcher & solver thread
 │   ├── PluginProcessor.h/cpp     # APVTS, MIDI dispatch, audio block
@@ -153,7 +153,7 @@ Users can reskin their instrument by creating a single optional `custom_theme.hp
 #pragma once
 #include "Theme.hpp"
 
-namespace instrument  {
+namespace instrument {
 
 inline grm::Theme get_instrument_theme() {
     grm::Theme t;
@@ -165,7 +165,7 @@ inline grm::Theme get_instrument_theme() {
     return t;
 }
 
-} // namespace instrument 
+} // namespace instrument
 ```
 
 If `custom_theme.hpp` is absent, the harness cleanly defaults to its built-in dark cyan theme.

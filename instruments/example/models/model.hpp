@@ -55,24 +55,12 @@ namespace instrument
         double c13 = 0.0;
     };
 
-    struct RoomConfig
-    {
-        static constexpr int LINES = 4;
-        int line_lens[LINES] = {17, 17, 17, 17};
-        double g[LINES] = {0.0, 0.0, 0.0, 0.0};
-        int ddelay = 1;
-        double direct_gain = 1.0;
-        double wet = 0.2;
-        double air_a = 0.0;
-        double key = -1.0;
-    };
-
     struct Model
     {
         ExciterParams exciter;
         BodyModuleParams modules[NUM_MODULES];
         CouplingMatrix coupling;
-        RoomConfig room;
+        grmg::RoomConfig room;
         double masterLevel = 0.0;
     };
 
